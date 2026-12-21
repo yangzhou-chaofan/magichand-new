@@ -116,6 +116,65 @@ describe('session tree context', () => {
     expect(prompt).toContain('Add a new endpoint')
   })
 
+  it('stops re-injecting full tree context into an already seeded fork session', () => {
+    const followUp = node('follow_up', {
+      kind: 'task',
+      parentId: 'root',
+      status: 'queued',
+      prompt: 'Follow up inside the fork',
+    })
+    const tree = [root, mainTask, followUp]
+    const seeded = buildNodePrompt(followUp, session, tree, {
+      forked: true,
+      sessionSeeded: true,
+      activeNodes: [],
+    })
+    expect(seeded).toBe('Follow up inside the fork')
+    const seededWithBoard = buildNodePrompt(followUp, session, tree, {
+      forked: true,
+      sessionSeeded: true,
+      boardPath: '/workspace/.magichand/boards/sess_1.md',
+    })
+    expect(seededWithBoard).toContain('Follow up inside the fork')
+    expect(seededWithBoard).toContain('Live tree board: /workspace/.magichand/boards/sess_1.md')
+    expect(seededWithBoard).not.toContain('Parallel execution')
+    // A fresh fork still receives the full parallel context and board pointer.
+    const fresh = buildNodePrompt(followUp, session, tree, {
+      forked: true,
+      boardPath: '/workspace/.magichand/boards/sess_1.md',
+    })
+    expect(fresh).toContain('[Parallel execution — inherited DSH session]')
+    expect(fresh).toContain('Node position:')
+    expect(fresh).toContain('Live tree board')
+    expect(fresh).toContain('/workspace/.magichand/boards/sess_1.md')
+  })
+
+  it('keeps path ancestors and result tables in the fresh-fork recent context', () => {
+    const ancestor = node('ancestor', {
+      kind: 'task',
+      parentId: 'root',
+      status: 'done',
+      title: 'Ancestor work',
+      outcome: 'Ancestor outcome',
+    })
+    const table = node('table_1', {
+      kind: 'artifact',
+      parentId: 'root',
+      status: 'done',
+      artifact: {
+        kind: 'table',
+        title: 'Inventory table',
+        columns: ['Name', 'Value'],
+        rows: [['a', '1']],
+      },
+    })
+    const focus = node('focus', { kind: 'task', parentId: 'ancestor', status: 'queued', prompt: 'Next' })
+    const tree = [root, ancestor, table, focus]
+    const prompt = buildNodePrompt(focus, session, tree, { forked: true })
+    expect(prompt).toContain('Ancestor outcome')
+    expect(prompt).toContain('Inventory table (1 rows × 2 columns)')
+  })
+
   it('includes the tree when free thoughts exist or the tree branches', () => {
     expect(needsTreeContext(mainTask, nodes)).toBe(true)
     const note = nodes.find((item) => item.id === 'note_1')!

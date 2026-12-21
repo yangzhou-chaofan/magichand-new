@@ -145,12 +145,19 @@ function hasBranching(nodes: TaskNode[]): boolean {
 export interface NodePromptOptions {
   /** True when this node runs in a newly inherited/forked DSH session. */
   forked?: boolean
+  /**
+   * True when this fork session already received tree context on an earlier
+   * node, so its conversation already holds the same outline and history.
+   */
+  sessionSeeded?: boolean
   /** Other nodes queued/running in this project tree at dispatch time. */
   activeNodes?: TaskNode[]
   /** True when the node is continuing after a server restart. */
   resume?: boolean
   /** False when the interrupted run's DSH session could not be reused. */
   reusedSession?: boolean
+  /** Absolute path to the live tree board shared through the workspace. */
+  boardPath?: string
 }
 
 export function needsTreeContext(
@@ -200,18 +207,57 @@ function buildParallelNotice(activeNodes: TaskNode[]): string {
   return lines.join('\n')
 }
 
-function buildRecentContext(nodes: TaskNode[], excludeId: string): string {
-  const recent = nodes
-    .filter(
-      (node) =>
-        node.id !== excludeId &&
-        kindOf(node) !== 'thought' &&
-        kindOf(node) !== 'artifact' &&
-        node.status === 'done',
-    )
-    .slice(-6)
+function buildRecentContext(nodes: TaskNode[], focusId: string): string {
+  const byId = new Map(nodes.map((node) => [node.id, node]))
+  const ancestorIds = new Set<string>()
+  let current = byId.get(focusId)?.parentId ?? null
+  while (current && !ancestorIds.has(current)) {
+    ancestorIds.add(current)
+    current = byId.get(current)?.parentId ?? null
+  }
+  const completed = nodes.filter(
+    (node) =>
+      node.id !== focusId &&
+      kindOf(node) !== 'thought' &&
+      node.status === 'done',
+  )
+  // Prefer completed ancestors (the branch this task continues), then the
+  // most recent completed nodes elsewhere in the tree. Artifacts are included
+  // so a fork knows a sibling produced a result table.
+  const selected: TaskNode[] = []
+  const selectedIds = new Set<string>()
+  const add = (node: TaskNode) => {
+    if (selected.length >= 8 || selectedIds.has(node.id)) return
+    selectedIds.add(node.id)
+    selected.push(node)
+  }
+  for (const node of completed.filter((item) => ancestorIds.has(item.id)).slice(-4)) {
+    add(node)
+  }
+  for (const node of completed
+    .filter((item) => !ancestorIds.has(item.id) && kindOf(item) !== 'artifact')
+    .slice(-6)) {
+    add(node)
+  }
+  const artifactTitles = new Set<string>()
+  for (const node of completed) {
+    if (selected.length >= 8 || kindOf(node) !== 'artifact') continue
+    const title = stripMarkdown(node.artifact?.title || node.title)
+    if (!title || artifactTitles.has(title)) continue
+    artifactTitles.add(title)
+    add(node)
+  }
   const lines: string[] = []
-  for (const node of recent) {
+  for (const node of selected) {
+    if (kindOf(node) === 'artifact') {
+      const artifact = node.artifact
+      const title = clip(stripMarkdown(artifact?.title || node.title), 90)
+      const table = artifact
+        ? ` (${artifact.rows.length} rows × ${artifact.columns.length} columns)`
+        : ''
+      lines.push(`- [result table] ${title}${table}`)
+      continue
+    }
     const outcome = clip(stripMarkdown(node.outcome || ''), 160)
     const result = clip(
       stripMarkdown(node.result || '').replace(/\[Result node:[^\]]*\]/g, ' '),
@@ -223,7 +269,7 @@ function buildRecentContext(nodes: TaskNode[], excludeId: string): string {
   }
   if (lines.length === 0) return ''
   return [
-    'Inherited project context (recent completed nodes in this tree):',
+    'Inherited project context (completed ancestors and recent nodes in this tree):',
     ...lines,
   ].join('\n')
 }
@@ -283,23 +329,38 @@ export function buildNodePrompt(
   options: NodePromptOptions = {},
 ): string {
   const forked = Boolean(options.forked)
+  const seeded = Boolean(options.sessionSeeded)
+  const freshFork = forked && !seeded
   const resuming = Boolean(options.resume)
   const reusedSession = options.reusedSession !== false
   const revised = (node.inputRevision ?? 0) > 0
+  // A seeded fork session (and the main session) already carries earlier
+  // conversation turns. Only inject the full tree context when this session
+  // has never seen it, or when the run resumes / the user revised the input.
+  if (seeded && !resuming && !revised && kindOf(node) !== 'note') {
+    return options.boardPath
+      ? `${node.prompt}\n\n[This session already has the tree context in earlier turns. Live tree board: ${options.boardPath}]`
+      : node.prompt
+  }
   if (!resuming && !forked && !revised && !needsTreeContext(node, sessionNodes)) return node.prompt
   const context = buildSessionTreeContext(sessionNodes, node.id, session.title)
   const blocks: string[] = []
   if (resuming) {
     blocks.push(buildResumeBlock(node, reusedSession))
     if (forked) blocks.push(buildActiveTasks(options.activeNodes ?? []))
-  } else if (forked) {
+  } else if (freshFork) {
     blocks.push(buildParallelNotice(options.activeNodes ?? []))
   }
   blocks.push(context)
+  if (options.boardPath) {
+    blocks.push(
+      `Live tree board (all nodes, current statuses, partial results; read or refresh it when coordinating with parallel tasks): ${options.boardPath}`,
+    )
+  }
   blocks.push(
     'Runtime note: do not run pm2 restart/reload or stop the Magic Hand server from inside a task — it terminates your own DSH session and any parallel tasks. If backend code needs a restart to take effect, finish the task and report that a restart is pending.',
   )
-  if (forked) {
+  if (freshFork) {
     const recent = buildRecentContext(sessionNodes, node.id)
     if (recent) blocks.push(recent)
   }
@@ -311,7 +372,7 @@ export function buildNodePrompt(
       ? node.resumeReason === 'stopped'
         ? '[Magic Hand project map — continuation · human node]'
         : '[Magic Hand project map — continuation after restart · human node]'
-      : forked
+      : freshFork
         ? '[Magic Hand project map — parallel human node]'
         : '[Magic Hand project map — human node]'
     return [
@@ -328,7 +389,7 @@ export function buildNodePrompt(
     ? forked
       ? '[Magic Hand project map — continuation after restart · parallel session]'
       : '[Magic Hand project map — continuation after restart]'
-    : forked
+    : freshFork
       ? '[Magic Hand project map — parallel task]'
       : '[Magic Hand project map — tree context]'
   return [

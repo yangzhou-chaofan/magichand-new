@@ -25,6 +25,7 @@ import { seedDemoForest } from './demo-seed'
 import { planExecution } from './dispatch-plan'
 import { parseMapResult } from './map-protocol'
 import { buildNodePrompt } from './tree-context'
+import { boardPathFor, writeTreeBoards } from './tree-board'
 import { ForestStore, HttpError } from './store'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -39,7 +40,7 @@ try {
   }
 }
 const PORT = Number(process.env.PORT ?? 4318)
-const HOST = '127.0.0.1'
+const HOST = process.env.MAGICHAND_HOST ?? '127.0.0.1'
 const MODE_ENV = (process.env.MAGICHAND_MODE ?? 'auto').toLowerCase() as 'auto' | 'live' | 'demo'
 const STORE_DIR = process.env.MAGICHAND_STORE_DIR
   ? path.resolve(process.env.MAGICHAND_STORE_DIR)
@@ -90,6 +91,18 @@ function cleanError(error: unknown): string {
   return clip(message, 400)
 }
 
+let boardSyncTimer: NodeJS.Timeout | null = null
+
+/** Refresh the shared tree boards after state changes (debounced). */
+function scheduleBoardSync(): void {
+  if (boardSyncTimer) return
+  boardSyncTimer = setTimeout(() => {
+    boardSyncTimer = null
+    if (!store) return
+    writeTreeBoards(STORE_DIR, store.state.sessions, store.state.nodes)
+  }, 150)
+}
+
 function broadcast(): void {
   const payload = `event: state\ndata: ${JSON.stringify(store.state)}\n\n`
   for (const client of sseClients) {
@@ -99,6 +112,7 @@ function broadcast(): void {
       sseClients.delete(client)
     }
   }
+  scheduleBoardSync()
   scheduleQueuePump()
 }
 
@@ -410,10 +424,11 @@ function dispatchLive(node: TaskNode, session: SessionRecord): void {
     return
   }
   const resuming = node.resumeRequested === true
+  const sessionNodes = store.sessionsFor(session.id)
   const plan = planExecution({
     node,
     session,
-    sessionNodes: store.sessionsFor(session.id),
+    sessionNodes,
     busyDshSessionIds: new Set([...activeByDshSession.keys(), ...detachedDshSessions]),
     unavailableDshSessionIds: unavailableDshSessions,
   })
@@ -423,15 +438,29 @@ function dispatchLive(node: TaskNode, session: SessionRecord): void {
   })
   const reusedInterruptedSession =
     resuming && Boolean(node.execDshSessionId) && plan.dshSessionId === node.execDshSessionId
-  const prompt = buildNodePrompt(updated, session, store.sessionsFor(session.id), {
+  // A fork session that already executed an earlier node carries the tree
+  // context in its own conversation; only a brand-new fork needs the full
+  // outline, parallel notice and recent-results injection.
+  const seededForkSession =
+    plan.forked &&
+    sessionNodes.some(
+      (item) => item.id !== node.id && item.execDshSessionId === plan.dshSessionId,
+    )
+  // Make sure the shared board exists before the agent is pointed at it.
+  writeTreeBoards(STORE_DIR, [session], store.state.nodes)
+  const prompt = buildNodePrompt(updated, session, sessionNodes, {
     forked: plan.forked,
+    sessionSeeded: seededForkSession,
     activeNodes: plan.activeNodes,
     resume: resuming,
     reusedSession: resuming ? reusedInterruptedSession : undefined,
+    boardPath: boardPathFor(STORE_DIR, session.id),
   })
+  const forkFromSessionId =
+    plan.dshSessionId !== plan.preferredDshSessionId ? plan.preferredDshSessionId : undefined
   markActiveNode(plan.dshSessionId, node.id)
   bridge
-    .prompt(plan.dshSessionId, prompt)
+    .prompt(plan.dshSessionId, prompt, { forkFromSessionId })
     .then((receipt) => {
       // Stop may have detached this run while the prompt RPC was in flight.
       if (activeByDshSession.get(plan.dshSessionId) !== node.id) return
@@ -541,6 +570,7 @@ async function bootstrap(): Promise<void> {
   }
 
   store = new ForestStore(path.join(STORE_DIR, 'state.live.json'), runtimeBase('live', 'Local DSH'))
+  writeTreeBoards(STORE_DIR, store.state.sessions, store.state.nodes)
   store.subscribe(broadcast)
 
   bridge.onNotification = handleRuntimeNotification
@@ -624,10 +654,15 @@ function createApp(): express.Express {
   app.disable('x-powered-by')
   app.use(express.json({ limit: '256kb' }))
   app.use(express.urlencoded({ extended: false, limit: '16kb' }))
+  const frameAncestors = (process.env.MAGICHAND_FRAME_ANCESTORS ?? '').trim()
   app.use((_request, response, next) => {
     response.setHeader('X-Content-Type-Options', 'nosniff')
     response.setHeader('Referrer-Policy', 'no-referrer')
-    response.setHeader('X-Frame-Options', 'DENY')
+    if (frameAncestors) {
+      response.setHeader('Content-Security-Policy', `frame-ancestors ${frameAncestors}`)
+    } else {
+      response.setHeader('X-Frame-Options', 'DENY')
+    }
     next()
   })
   app.use(accessGate.middleware)
@@ -953,7 +988,8 @@ function createApp(): express.Express {
   if (fs.existsSync(indexHtml)) {
     app.use(express.static(dist, { index: false }))
     app.get(/^(?!\/api).*/, (_request, response) => {
-      response.sendFile(indexHtml)
+      // dist may live under a dot-prefixed directory; allow that fixed path.
+      response.sendFile(indexHtml, { dotfiles: 'allow' })
     })
   } else {
     app.get('/', (_request, response) => {

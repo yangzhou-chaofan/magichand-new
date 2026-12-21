@@ -45,6 +45,7 @@ export class DshBridge {
   private ready = false
   private closing = false
   private exitNotified = false
+  private serverName = ''
 
   onNotification: DshNotificationHandler = () => {}
   onApproval: DshApprovalHandler = () => {}
@@ -95,7 +96,7 @@ export class DshBridge {
     })
 
     try {
-      await this.request(
+      const info = await this.request<{ serverInfo?: { name?: unknown } }>(
         'initialize',
         {
           cwd: this.options.cwd,
@@ -106,6 +107,7 @@ export class DshBridge {
         },
         timeoutMs,
       )
+      this.serverName = String(info?.serverInfo?.name ?? '')
       this.ready = true
     } catch (error) {
       this.close()
@@ -215,10 +217,20 @@ export class DshBridge {
     })
   }
 
-  async prompt(sessionId: string, prompt: string): Promise<{ messageId: string }> {
+  async prompt(
+    sessionId: string,
+    prompt: string,
+    options: { forkFromSessionId?: string } = {},
+  ): Promise<{ messageId: string }> {
     const result = await this.request<{ messageId: string }>('session/prompt', {
       sessionId,
       contentBlocks: [{ type: 'text', text: prompt }],
+      // Only the Cohub bridge understands this hint; the real DSH SDK does not
+      // receive unknown params. It lets a newly forked Cohub chat inherit the
+      // parent chat's conversation through a native session fork.
+      ...(this.serverName === 'cohub-bridge' && options.forkFromSessionId
+        ? { forkFromSessionId: options.forkFromSessionId }
+        : {}),
     })
     return result
   }

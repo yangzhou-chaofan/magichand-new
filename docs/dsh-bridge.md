@@ -1,5 +1,7 @@
 # DSH bridge：把本机 agent session 接到任务森林
 
+本文只记录 DSH 协议层的细节。换一个 agent 平台时的通用接入顺序、能力矩阵和一次性优化清单见 [`platform-integration.md`](platform-integration.md)。
+
 ## 1. 核心映射
 
 本仓库没有把“一个 UI 节点”直接当成一个独立 DSH session。更贴合用户心智的映射是：
@@ -97,6 +99,9 @@ npm run start
 - `bridge.prompt(sessionId, prompt)` 调用 `session/prompt`；返回的 `messageId` 存在节点的 `dshMessageId`。
 - 同一个 DSH session 仍然一次只允许一个 active task（SDK 通知只带 `sessionId`，没有 per-prompt 完成事件）。但入口不再因为树忙而拒绝请求，也不阻塞 Continue：`dispatch-plan.ts` 会沿父节点链找首选的继承 DSH session；如果它正忙或重启后无法恢复，就新建一个 fork DSH session（`execDshSessionId`，节点标记 `forked: true`）并行执行。
 - fork session 收到完整的 tree outline/路径、近期完成节点的 outcome/result，以及当前 active tasks 列表；prompt 明确要求 agent 先判断该 request 是否能安全并行，若与其他 active task 有冲突/依赖则不要做冲突改动，只说明需要等待什么。
+- fork session 只在首个节点注入完整上下文；后续复用同一 fork session 的节点视为正常对话续写，只带上一行 Live tree board 路径，不再重复注入整棵树。
+- 服务端把每棵树的实时状态写到 `.magichand/boards/<tree>.md`（active tasks、部分 result、todos、最近活动），供并行 task 按需读取；prompt 只提供路径，不把整份快照塞进上下文。
+- 使用 Cohub shim 时，shim 会记录每个 Chat 最近 settled 的 turn id；新建 fork session 优先调用 `cohub spaces sessions turns fork <chatId> <turnId>` 继承父对话历史，失败才退回 `sessions create` 空 Chat。重启后的 `session/resume` 如果发现该 Chat 仍有 running/queued turn，会返回不可用，让 Magic Hand 走带部分进度的 fork 流程。
 - 节点结束或失败后对应的 `activeByDshSession` 释放；之后子节点可以复用这个空闲的 fork session。重启时主 session 与节点用过的 fork session 都会尝试 `session/resume`，失败的 session id 标记为 unavailable，下一次请求会再 fork 一个带上下文的新 session。
 - UI 的 Continue / Note / 节点 Ask agent 在树忙时保持可用；节点卡片 `⇢` 和 Focus 的 `Parallel session` 标记 fork session。
 
