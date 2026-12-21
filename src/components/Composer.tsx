@@ -2,12 +2,14 @@ import {
   useEffect,
   useRef,
   useState,
+  type ClipboardEvent,
   type CSSProperties,
   type FormEvent,
   type KeyboardEvent,
 } from 'react'
 import type { SessionRecord, TaskNode } from '../../shared/types'
 import { isActiveStatus } from '../lib/format'
+import { parseCohubChatLink } from '../lib/cohub'
 import { useKeyboardInset } from '../hooks/useKeyboardViewport'
 import { ArrowUpIcon, PlusIcon } from './Icons'
 
@@ -19,13 +21,14 @@ interface ComposerProps {
   activeNodes: TaskNode[]
   onCreate: (prompt: string, mode: PromptMode) => Promise<boolean>
   onCreateNote: (content: string) => Promise<boolean>
+  onImportChat: (link: string) => void
 }
 
 /**
  * The visual grammar stays quiet until you engage it: a compact prompt pill
  * expands into context controls only while the composer has focus.
  */
-export function Composer({ activeSession, activeNodes, onCreate, onCreateNote }: ComposerProps) {
+export function Composer({ activeSession, activeNodes, onCreate, onCreateNote, onImportChat }: ComposerProps) {
   const [value, setValue] = useState('')
   const [mode, setMode] = useState<Mode>(activeSession ? 'inherit' : 'new')
   const [focused, setFocused] = useState(false)
@@ -35,7 +38,9 @@ export function Composer({ activeSession, activeNodes, onCreate, onCreateNote }:
   const keyboardInset = useKeyboardInset()
 
   const busy = activeNodes.some((node) => isActiveStatus(node.status))
-  const canInherit = Boolean(activeSession && activeNodes.length > 0)
+  // Imported trees start empty but already own a forked chat, so their first
+  // task can continue in that chat right away.
+  const canInherit = Boolean(activeSession)
   const expanded = focused || value.trim().length > 0
   const effectiveMode: Mode =
     mode === 'note' && !activeSession
@@ -107,6 +112,18 @@ export function Composer({ activeSession, activeNodes, onCreate, onCreateNote }:
     }
   }
 
+  // Pasting a Cohub chat URL into the composer opens the prefilled import
+  // confirmation instead of adding the URL as task text.
+  const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    const text = event.clipboardData.getData('text/plain')
+    if (!text || !/cohub\.live\//i.test(text)) return
+    const match = text.match(/(?:https?:\/\/)?(?:www\.)?cohub\.live\/\S+/i)
+    const candidate = (match?.[0] ?? text.trim()).replace(/[)\].,;]+$/, '')
+    if (!parseCohubChatLink(candidate)) return
+    event.preventDefault()
+    onImportChat(candidate)
+  }
+
   const focusInput = () => {
     textareaRef.current?.focus()
   }
@@ -167,6 +184,7 @@ export function Composer({ activeSession, activeNodes, onCreate, onCreateNote }:
             value={value}
             onChange={(event) => setValue(event.target.value)}
             onKeyDown={onKeyDown}
+            onPaste={onPaste}
             placeholder={placeholder}
             aria-label={effectiveMode === 'note' ? 'Note' : 'Prompt'}
             spellCheck={false}

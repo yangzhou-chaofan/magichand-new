@@ -56,6 +56,7 @@ interface FocusOverlayProps {
   onRetryNode: (node: TaskNode) => Promise<boolean>
   onStopNode: (node: TaskNode) => Promise<boolean>
   onResumeNode: (node: TaskNode) => Promise<boolean>
+  onOpenFile?: (path: string) => void
   scale: number
 }
 
@@ -94,6 +95,7 @@ export function FocusOverlay({
   onRetryNode,
   onStopNode,
   onResumeNode,
+  onOpenFile,
   scale,
 }: FocusOverlayProps) {
   const viewport = useViewportSize()
@@ -513,7 +515,7 @@ export function FocusOverlay({
                     />
                   </div>
                 ) : (
-                  <Markdown source={node.prompt} className="focus-prompt" />
+                  <Markdown source={node.prompt} className="focus-prompt" onOpenFile={onOpenFile} />
                 )}
               </section>
 
@@ -591,7 +593,7 @@ export function FocusOverlay({
                         </div>
                       )}
                     </div>
-                    {node.result && <Markdown source={node.result} className="focus-result" />}
+                    {node.result && <Markdown source={node.result} className="focus-result" onOpenFile={onOpenFile} />}
                   </>
                 ) : node.error || canRetry ? (
                   <div className="focus-error-block">
@@ -632,10 +634,10 @@ export function FocusOverlay({
                         ? 'Continuing — the agent will read this node.'
                         : 'Continuing from saved progress — picking up where it stopped.'}
                     </p>
-                    <Markdown source={node.result} className="focus-result" />
+                    <Markdown source={node.result} className="focus-result" onOpenFile={onOpenFile} />
                   </>
                 ) : node.result ? (
-                  <Markdown source={node.result} className="focus-result" />
+                  <Markdown source={node.result} className="focus-result" onOpenFile={onOpenFile} />
                 ) : (
                   <p className="focus-empty">
                     {node.status === 'queued'

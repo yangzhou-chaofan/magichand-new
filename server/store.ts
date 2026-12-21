@@ -269,8 +269,8 @@ export class ForestStore {
       if (session.archivedAt) {
         throw new HttpError(409, 'This tree is archived. Restore it before adding tasks.')
       }
-      if (!this.sessionsFor(session.id).length)
-        throw new HttpError(409, 'This session has no task to inherit yet.')
+      // An imported tree starts empty but already owns its forked chat; its
+      // first task becomes the root node instead of requiring a prior task.
     } else {
       session = {
         id: `sess_${randomUUID().slice(0, 12)}`,
@@ -310,6 +310,31 @@ export class ForestStore {
     this.normalizeSessionTitles()
     this.notify()
     return { session, node }
+  }
+
+  /**
+   * Register a tree whose main chat was forked from an existing platform chat.
+   * The bridge has already created the chat and mapped it to `dshSessionId`;
+   * the tree starts empty so the first task continues directly in that chat.
+   */
+  importSession(input: { dshSessionId: string; title: string }): { session: SessionRecord } {
+    const dshSessionId = input.dshSessionId.trim()
+    if (!dshSessionId) throw new HttpError(400, 'A forked chat session id is required.')
+    if (this.data.sessions.some((session) => session.dshSessionId === dshSessionId)) {
+      throw new HttpError(409, 'This Cohub chat is already attached to a tree.')
+    }
+    const title = stripMarkdown(input.title).slice(0, 120).trim() || 'Forked Cohub chat'
+    const now = new Date().toISOString()
+    const session: SessionRecord = {
+      id: `sess_${randomUUID().slice(0, 12)}`,
+      dshSessionId,
+      title,
+      createdAt: now,
+      updatedAt: now,
+    }
+    this.data.sessions = [...this.data.sessions, session]
+    this.notify()
+    return { session }
   }
 
   private resolveMapParent(

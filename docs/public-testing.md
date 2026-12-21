@@ -27,7 +27,7 @@ http://127.0.0.1:4318/__gate
 
 第一次会看到 “Set an access password.” 页面（密码至少 12 位）。设置完成后：
 
-- 浏览器自动拿到 12 小时 HttpOnly / SameSite=Lax 会话 cookie；
+- 浏览器默认勾选“Remember this device for 90 days”，拿到 90 天 HttpOnly / SameSite=Lax 持久化 cookie（服务重启仍有效，哈希保存在 `.magichand/auth-sessions.json`）；取消勾选则是 12 小时临时 cookie；
 - 密码以带随机盐的 scrypt 哈希写入 `.magichand/auth.json`，不会保存明文；
 - 从此以后，本地和公网浏览器都需要在 `/__gate` 登录；
 - 本地运行期间仍可以再用 `Runtime → Password & access` 进入管理页。
@@ -96,7 +96,7 @@ cloudflared tunnel --url http://127.0.0.1:4318
 
 1. 未登录时看到 “Sign in to this workspace.”；
 2. 输入 localhost 上设置的管理员密码；
-3. 进入 app。之后浏览器会带 cookie 连接 API 和 SSE。
+3. 进入 app。之后浏览器会带 cookie 连接 API 和 SSE；保持“Remember this device”勾选即可在重启服务或关闭浏览器后免登录，退出登录会同时撤销该设备。
 
 Cloudflare quick tunnel 本身通常没有额外的身份访问策略；应用密码是这一层的边界。长期使用建议叠加 Cloudflare Access（需要自己的域名）。
 

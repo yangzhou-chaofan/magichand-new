@@ -129,7 +129,7 @@ export function TopBar({
             />
           </div>
         )}
-      </nav>
-    </header>
+        </nav>
+      </header>
   )
 }

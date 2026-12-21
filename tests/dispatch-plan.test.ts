@@ -125,4 +125,185 @@ describe('execution session planning', () => {
     expect(plan.dshSessionId).toBe('session-fork-3')
     expect(plan.forked).toBe(true)
   })
+
+  it('reuses an idle fork from another branch instead of opening a new one', () => {
+    const mainWork = node('main_work', { status: 'running', execDshSessionId: 'session-main' })
+    const oldBranch = node('old_branch', {
+      parentId: 'main_work',
+      status: 'done',
+      execDshSessionId: 'session-fork-1',
+      forked: true,
+    })
+    const next = node('next', { parentId: 'main_work', status: 'queued' })
+    const plan = planExecution({
+      node: next,
+      session,
+      sessionNodes: [mainWork, oldBranch, next],
+      busyDshSessionIds: new Set(['session-main']),
+      unavailableDshSessionIds: new Set(),
+      newSessionId: () => 'session-fork-2',
+      maxForkSessions: 2,
+    })
+    expect(plan.dshSessionId).toBe('session-fork-1')
+    expect(plan.forked).toBe(true)
+    expect(plan.poolReused).toBe(true)
+    expect(plan.queued).toBe(false)
+  })
+
+  it('prefers an idle ancestor session over an unrelated idle fork', () => {
+    const mainWork = node('main_work', { status: 'running', execDshSessionId: 'session-main' })
+    const idleAncestor = node('ancestor', {
+      parentId: 'main_work',
+      status: 'done',
+      execDshSessionId: 'session-fork-ancestor',
+      forked: true,
+    })
+    const busyParent = node('busy_parent', {
+      parentId: 'ancestor',
+      status: 'running',
+      execDshSessionId: 'session-fork-busy',
+      forked: true,
+    })
+    const unrelated = node('unrelated', {
+      parentId: 'main_work',
+      status: 'done',
+      execDshSessionId: 'session-fork-other',
+      forked: true,
+    })
+    const next = node('next', { parentId: 'busy_parent', status: 'queued' })
+    const plan = planExecution({
+      node: next,
+      session,
+      sessionNodes: [mainWork, idleAncestor, busyParent, unrelated, next],
+      busyDshSessionIds: new Set(['session-main', 'session-fork-busy']),
+      unavailableDshSessionIds: new Set(),
+      newSessionId: () => 'session-fork-new',
+      maxForkSessions: 3,
+    })
+    expect(plan.dshSessionId).toBe('session-fork-ancestor')
+    expect(plan.poolReused).toBe(true)
+    expect(plan.queued).toBe(false)
+  })
+
+  it('leaves the node queued when the tree is at its fork cap and all slots are busy', () => {
+    const mainWork = node('main_work', { status: 'running', execDshSessionId: 'session-main' })
+    const runningFork = node('running_fork', {
+      parentId: 'main_work',
+      status: 'running',
+      execDshSessionId: 'session-fork-1',
+      forked: true,
+    })
+    const next = node('next', { parentId: 'main_work', status: 'queued' })
+    const plan = planExecution({
+      node: next,
+      session,
+      sessionNodes: [mainWork, runningFork, next],
+      busyDshSessionIds: new Set(['session-main', 'session-fork-1']),
+      unavailableDshSessionIds: new Set(),
+      newSessionId: () => 'session-fork-2',
+      maxForkSessions: 1,
+    })
+    expect(plan.queued).toBe(true)
+    expect(plan.dshSessionId).toBe('')
+  })
+
+  it('does not count unavailable forks against the cap', () => {
+    const mainWork = node('main_work', { status: 'running', execDshSessionId: 'session-main' })
+    const staleFork = node('stale_fork', {
+      parentId: 'main_work',
+      status: 'done',
+      execDshSessionId: 'session-fork-stale',
+      forked: true,
+    })
+    const next = node('next', { parentId: 'main_work', status: 'queued' })
+    const plan = planExecution({
+      node: next,
+      session,
+      sessionNodes: [mainWork, staleFork, next],
+      busyDshSessionIds: new Set(['session-main']),
+      unavailableDshSessionIds: new Set(['session-fork-stale']),
+      newSessionId: () => 'session-fork-replacement',
+      maxForkSessions: 1,
+    })
+    expect(plan.dshSessionId).toBe('session-fork-replacement')
+    expect(plan.queued).toBe(false)
+  })
+})
+
+describe('fork capacity counts concurrent forks', () => {
+  it('lets a resumed task open a replacement fork even when old forks exceed the cap', () => {
+    const main = node('main', { status: 'running', execDshSessionId: 'session-main' })
+    const oldForks = [1, 2, 3, 4].map((index) =>
+      node(`old_${index}`, {
+        parentId: 'main',
+        status: 'done',
+        execDshSessionId: `session-fork-${index}`,
+        forked: true,
+      }),
+    )
+    const resumed = node('resumed', {
+      parentId: 'old_1',
+      status: 'queued',
+      execDshSessionId: 'session-fork-1',
+      forked: true,
+      resumeRequested: true,
+      resumeReason: 'stopped',
+    })
+    const plan = planExecution({
+      node: resumed,
+      session,
+      sessionNodes: [main, ...oldForks, resumed],
+      busyDshSessionIds: new Set(['session-main']),
+      unavailableDshSessionIds: new Set(['session-fork-1']),
+      newSessionId: () => 'session-fork-replacement',
+      maxForkSessions: 3,
+    })
+    expect(plan.queued).toBe(false)
+    expect(plan.dshSessionId).toBe('session-fork-replacement')
+    expect(plan.forked).toBe(true)
+  })
+
+  it('still queues forked work when the concurrent fork slots are full', () => {
+    const main = node('main', { status: 'running', execDshSessionId: 'session-main' })
+    const busyForks = [1, 2].map((index) =>
+      node(`busy_${index}`, {
+        parentId: 'main',
+        status: 'running',
+        execDshSessionId: `session-fork-${index}`,
+        forked: true,
+      }),
+    )
+    const idleFork = node('idle', {
+      parentId: 'main',
+      status: 'done',
+      execDshSessionId: 'session-fork-3',
+      forked: true,
+    })
+    const next = node('next', { parentId: 'main', status: 'queued' })
+    const plan = planExecution({
+      node: next,
+      session,
+      sessionNodes: [main, ...busyForks, idleFork, next],
+      busyDshSessionIds: new Set(['session-main', 'session-fork-1', 'session-fork-2']),
+      unavailableDshSessionIds: new Set(),
+      newSessionId: () => 'session-fork-4',
+      maxForkSessions: 2,
+    })
+    expect(plan.queued).toBe(true)
+  })
+  it('ignores busy forks that belong to other trees', () => {
+    const mainWork = node('main', { status: 'running', execDshSessionId: 'session-main' })
+    const next = node('next', { parentId: 'main', status: 'queued' })
+    const plan = planExecution({
+      node: next,
+      session,
+      sessionNodes: [mainWork, next],
+      busyDshSessionIds: new Set(['session-main', 'session-other-tree-fork']),
+      unavailableDshSessionIds: new Set(),
+      newSessionId: () => 'session-fork-new',
+      maxForkSessions: 1,
+    })
+    expect(plan.queued).toBe(false)
+    expect(plan.dshSessionId).toBe('session-fork-new')
+  })
 })

@@ -1,7 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import readline from 'node:readline'
-import type { ApprovalRequest } from '../shared/types'
+import type { ApprovalRequest, ExternalChatSummary } from '../shared/types'
 
 export type DshNotificationHandler = (method: string, params: Record<string, any>) => void
 export type DshApprovalHandler = (approval: ApprovalRequest) => void
@@ -45,6 +45,7 @@ export class DshBridge {
   private ready = false
   private closing = false
   private exitNotified = false
+  private serverName = ''
 
   onNotification: DshNotificationHandler = () => {}
   onApproval: DshApprovalHandler = () => {}
@@ -95,7 +96,7 @@ export class DshBridge {
     })
 
     try {
-      await this.request(
+      const info = await this.request<{ serverInfo?: { name?: unknown } }>(
         'initialize',
         {
           cwd: this.options.cwd,
@@ -106,6 +107,7 @@ export class DshBridge {
         },
         timeoutMs,
       )
+      this.serverName = String(info?.serverInfo?.name ?? '')
       this.ready = true
     } catch (error) {
       this.close()
@@ -115,6 +117,36 @@ export class DshBridge {
 
   get isReady(): boolean {
     return this.ready && this.child !== null && !this.closing
+  }
+
+  /** The Cohub bridge supports chat listing and importing existing chats. */
+  get supportsChatImport(): boolean {
+    return this.serverName === 'cohub-bridge'
+  }
+
+  async listExternalChats(): Promise<ExternalChatSummary[]> {
+    if (!this.supportsChatImport) return []
+    const result = await this.request<{ sessions?: ExternalChatSummary[] }>(
+      'session/listExternal',
+      {},
+      45_000,
+    )
+    return Array.isArray(result?.sessions) ? result.sessions : []
+  }
+
+  async importExternalChat(input: {
+    cohubId: string
+    title?: string
+  }): Promise<{
+    dshSessionId: string
+    cohubId: string
+    title: string
+    source: { cohubId: string; title: string; turnId: string }
+  }> {
+    if (!this.supportsChatImport) {
+      throw new Error('This runtime does not support importing existing chats.')
+    }
+    return this.request('session/import', input, 120_000)
   }
 
   private handleLine(line: string): void {
@@ -215,10 +247,20 @@ export class DshBridge {
     })
   }
 
-  async prompt(sessionId: string, prompt: string): Promise<{ messageId: string }> {
+  async prompt(
+    sessionId: string,
+    prompt: string,
+    options: { forkFromSessionId?: string } = {},
+  ): Promise<{ messageId: string }> {
     const result = await this.request<{ messageId: string }>('session/prompt', {
       sessionId,
       contentBlocks: [{ type: 'text', text: prompt }],
+      // Only the Cohub bridge understands this hint; the real DSH SDK does not
+      // receive unknown params. It lets a newly forked Cohub chat inherit the
+      // parent chat's conversation through a native session fork.
+      ...(this.serverName === 'cohub-bridge' && options.forkFromSessionId
+        ? { forkFromSessionId: options.forkFromSessionId }
+        : {}),
     })
     return result
   }

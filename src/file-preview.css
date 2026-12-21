@@ -1,0 +1,237 @@
+/* In-app preview for workspace files opened from Markdown links. */
+
+.file-preview-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 99;
+  display: grid;
+  place-items: center;
+  padding: 24px 18px;
+}
+
+.file-preview-layer.is-closing {
+  pointer-events: none;
+}
+
+.file-preview-catcher {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  background: var(--overlay-strong);
+  backdrop-filter: blur(2px);
+  cursor: default;
+}
+
+.file-preview-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(920px, 100%);
+  height: min(720px, calc(100vh - 48px));
+  max-height: calc(100vh - 48px);
+  overflow: hidden;
+  border: 1px solid rgb(var(--ink-rgb) / 0.1);
+  border-radius: calc(18px * min(var(--ui-scale, 1), 1.35));
+  background: var(--surface-2);
+  box-shadow: 0 34px 90px -38px rgba(0, 0, 0, 0.55);
+  outline: none;
+  animation: rename-card-in 0.2s var(--archive-ease, ease) both;
+}
+
+.file-preview-layer.is-closing .file-preview-card {
+  opacity: 0;
+  transform: translateY(6px) scale(0.99);
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+
+.file-preview-card__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: calc(18px * min(var(--ui-scale, 1), 1.35)) calc(20px * min(var(--ui-scale, 1), 1.35));
+  border-bottom: 1px solid rgb(var(--ink-rgb) / 0.08);
+}
+
+.file-preview-card__identity {
+  min-width: 0;
+}
+
+.file-preview-card__title {
+  margin: 5px 0 0;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  font-size: calc(17px * var(--ui-font-scale, 1));
+  line-height: 1.25;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.file-preview-card__path {
+  margin-top: 5px;
+  overflow: hidden;
+  color: rgb(var(--ink-rgb) / 0.55);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: calc(11px * min(var(--ui-font-scale, 1), 1.3));
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-preview-card__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 5px;
+  color: rgb(var(--ink-rgb) / 0.48);
+  font-size: calc(11px * min(var(--ui-font-scale, 1), 1.3));
+}
+
+.file-preview-card__actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.file-preview-action {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 10px;
+  border: 1px solid rgb(var(--ink-rgb) / 0.14);
+  border-radius: 999px;
+  color: rgb(var(--ink-rgb) / 0.7);
+  font-size: calc(11px * min(var(--ui-font-scale, 1), 1.3));
+  line-height: 1.2;
+  text-decoration: none;
+  transition: border-color 0.16s ease, color 0.16s ease, background 0.16s ease;
+}
+
+.file-preview-action:hover {
+  border-color: rgb(var(--ink-rgb) / 0.32);
+  background: rgb(var(--ink-rgb) / 0.05);
+  color: var(--ink);
+}
+
+.file-preview-card__body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: calc(20px * min(var(--ui-scale, 1), 1.35));
+}
+
+.file-preview-state {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: rgb(var(--ink-rgb) / 0.6);
+  font-size: calc(13px * min(var(--ui-font-scale, 1), 1.3));
+}
+
+.file-preview-state--error {
+  color: rgb(var(--ink-rgb) / 0.75);
+}
+
+.file-preview-state--error strong {
+  color: var(--ink);
+}
+
+.file-preview-truncated {
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgb(var(--ink-rgb) / 0.06);
+  color: rgb(var(--ink-rgb) / 0.62);
+  font-size: calc(11px * min(var(--ui-font-scale, 1), 1.3));
+}
+
+.file-preview-text {
+  margin: 0;
+  overflow: auto;
+  color: var(--ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: calc(12px * min(var(--ui-font-scale, 1), 1.4));
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.file-preview-image {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100%;
+}
+
+.file-preview-image img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.file-preview-pdf {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 480px;
+  border: 0;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.file-preview-entries {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.file-preview-entry {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font-size: calc(13px * min(var(--ui-font-scale, 1), 1.3));
+  text-align: left;
+  cursor: pointer;
+}
+
+.file-preview-entry:hover {
+  background: rgb(var(--ink-rgb) / 0.06);
+}
+
+.file-preview-entry__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-preview-entry__meta {
+  flex: none;
+  color: rgb(var(--ink-rgb) / 0.5);
+  font-size: calc(11px * min(var(--ui-font-scale, 1), 1.3));
+}
+
+@media (max-width: 900px) {
+  .file-preview-layer {
+    padding: 12px;
+  }
+
+  .file-preview-card {
+    height: calc(100vh - 24px);
+    max-height: calc(100vh - 24px);
+  }
+
+  .file-preview-card__head {
+    flex-wrap: wrap;
+  }
+}

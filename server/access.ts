@@ -1,10 +1,14 @@
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
 import type { NextFunction, Request, Response } from 'express'
 import { PasswordService, passwordProblem } from './password'
 
 export const GATE_COOKIE = 'magichand_gate'
 export const GATE_PATH = '/__gate'
 const DEFAULT_SESSION_TTL_MS = 12 * 60 * 60 * 1000
+const DEFAULT_REMEMBER_TTL_MS = 90 * 24 * 60 * 60 * 1000
+const MAX_SESSIONS = 100
 const MAX_FAILURES = 5
 const FAILURE_WINDOW_MS = 10 * 60 * 1000
 const FAILURE_BLOCK_MS = 5 * 60 * 1000
@@ -13,6 +17,25 @@ interface GateOptions {
   passwords: PasswordService
   publicOrigins?: string[]
   sessionTtlMs?: number
+  rememberTtlMs?: number
+  /** Where remembered-device sessions are stored. Defaults beside the password file. */
+  sessionFile?: string
+}
+
+interface RememberedSession {
+  createdAt: number
+  expiresAt: number
+  remembered: boolean
+}
+
+function hashToken(token: string): string {
+  return createHash('sha256').update(token).digest('hex')
+}
+
+function defaultSessionFile(passwords: PasswordService): string {
+  const directory = path.dirname(passwords.filePath)
+  const base = path.basename(passwords.filePath, path.extname(passwords.filePath))
+  return path.join(directory, `${base}-sessions.json`)
 }
 
 interface FailureRecord {
@@ -173,8 +196,12 @@ function authPage({ kind, heading, lede, body, error, success }: AuthPageInput):
   .back { display: inline-block; margin-top: 22px; color: rgba(0,0,0,.5); font-size: 11px; text-decoration: underline; text-underline-offset: 3px; }
   .back:hover { color: #000; }
   .meta { margin: 0 0 18px; color: rgba(0,0,0,.4); font-size: 10px; line-height: 15px; }
+  .remember { display: flex; align-items: center; gap: 7px; margin: 0 0 15px; color: rgba(0,0,0,.62); font-size: 11px; line-height: 1.3; letter-spacing: 0; text-transform: none; cursor: pointer; }
+  .remember input { width: 14px; height: 14px; margin: 0; accent-color: #111110; }
   .hidden { display: none; }
   :root[data-theme="dark"] { color-scheme: dark; }
+  :root[data-theme="dark"] .remember { color: rgba(242,239,231,.64); }
+  :root[data-theme="dark"] .remember input { accent-color: #efebe2; }
   :root[data-theme="dark"] body { background: #000; color: #f2efe7; }
   :root[data-theme="dark"] .lede { color: rgba(242,239,231,.52); }
   :root[data-theme="dark"] label { color: rgba(242,239,231,.58); }
@@ -206,10 +233,15 @@ function authPage({ kind, heading, lede, body, error, success }: AuthPageInput):
 </html>`
 }
 
+function rememberField(): string {
+  return `<label class="remember"><input type="checkbox" name="remember" value="1" checked> Remember this device for 90 days</label>`
+}
+
 function loginBody(): string {
   return `<form method="post" action="${GATE_PATH}">
   <label for="password">Password</label>
   <input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
+  ${rememberField()}
   <button type="submit">Sign in</button>
 </form>`
 }
@@ -220,6 +252,7 @@ function setupBody(): string {
   <input id="password" name="password" type="password" autocomplete="new-password" minlength="12" required autofocus>
   <label for="confirm">Confirm password</label>
   <input id="confirm" name="confirm" type="password" autocomplete="new-password" minlength="12" required>
+  ${rememberField()}
   <button type="submit">Set password</button>
 </form>
 <p class="note">At least 12 characters. The password is stored as a salted scrypt hash, never as plaintext. After it is set, every browser must sign in.</p>`
@@ -253,6 +286,11 @@ function noticeBody(): string {
   return `<p class="note">This server is reachable from a public host but has no access password. No pages or APIs are available until an administrator creates one from localhost on the server machine: open <code>http://127.0.0.1:4318/__gate</code> after starting the server.</p>`
 }
 
+function rememberRequested(request: Request): boolean {
+  const value = request.body?.remember
+  return value === '1' || value === 'on' || value === 'true'
+}
+
 /**
  * Single-administrator password gate.
  *
@@ -264,9 +302,12 @@ function noticeBody(): string {
 export class AccessGate {
   readonly publicOrigins: string[]
   private readonly passwords: PasswordService
-  private readonly sessions = new Map<string, number>()
+  /** Keyed by sha256(cookie token); raw tokens are never written to disk. */
+  private readonly sessions = new Map<string, RememberedSession>()
   private readonly failures = new Map<string, FailureRecord>()
   private readonly ttlMs: number
+  private readonly rememberTtlMs: number
+  private readonly sessionFile: string
 
   constructor(options: GateOptions) {
     this.passwords = options.passwords
@@ -274,6 +315,9 @@ export class AccessGate {
       .map((origin) => normalizeOrigin(origin))
       .filter((origin): origin is string => origin !== null)
     this.ttlMs = options.sessionTtlMs ?? DEFAULT_SESSION_TTL_MS
+    this.rememberTtlMs = options.rememberTtlMs ?? DEFAULT_REMEMBER_TTL_MS
+    this.sessionFile = options.sessionFile ?? defaultSessionFile(options.passwords)
+    this.loadSessions()
   }
 
   get enabled(): boolean {
@@ -305,25 +349,126 @@ export class AccessGate {
     return host !== null && !hostIsLoopback(host)
   }
 
-  private isAuthenticated(request: Request): boolean {
-    const id = parseCookies(firstHeader(request.headers.cookie) ?? undefined)[GATE_COOKIE]
-    if (!id) return false
-    const expiresAt = this.sessions.get(id)
-    if (expiresAt === undefined) return false
-    if (expiresAt <= Date.now()) {
-      this.sessions.delete(id)
-      return false
+  private loadSessions(): void {
+    this.sessions.clear()
+    try {
+      if (!fs.existsSync(this.sessionFile)) return
+      const parsed = JSON.parse(fs.readFileSync(this.sessionFile, 'utf8')) as {
+        sessions?: Record<string, Partial<RememberedSession>>
+      }
+      const entries = parsed?.sessions
+      if (!entries || typeof entries !== 'object') return
+      const now = Date.now()
+      for (const [key, value] of Object.entries(entries)) {
+        if (!/^[a-f0-9]{64}$/.test(key)) continue
+        if (!value || !Number.isFinite(value.expiresAt) || !Number.isFinite(value.createdAt)) continue
+        if ((value.expiresAt as number) <= now) continue
+        this.sessions.set(key, {
+          createdAt: value.createdAt as number,
+          expiresAt: value.expiresAt as number,
+          remembered: value.remembered === true,
+        })
+      }
+      this.pruneSessions(now)
+    } catch (error) {
+      console.warn(
+        `[magichand] could not read remembered sessions ${this.sessionFile}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      )
     }
-    return true
   }
 
-  private createSession(): string {
-    const id = randomBytes(32).toString('base64url')
-    this.sessions.set(id, Date.now() + this.ttlMs)
-    return id
+  private persistSessions(): void {
+    try {
+      fs.mkdirSync(path.dirname(this.sessionFile), { recursive: true })
+      const sessions: Record<string, RememberedSession> = {}
+      for (const [key, value] of this.sessions) {
+        if (value.remembered) sessions[key] = value
+      }
+      const temp = `${this.sessionFile}.${process.pid}.tmp`
+      fs.writeFileSync(
+        temp,
+        `${JSON.stringify({ version: 1, sessions }, null, 2)}\n`,
+        { mode: 0o600 },
+      )
+      fs.renameSync(temp, this.sessionFile)
+      try {
+        fs.chmodSync(this.sessionFile, 0o600)
+      } catch {
+        // Best-effort on filesystems without POSIX mode bits.
+      }
+    } catch (error) {
+      console.warn(
+        `[magichand] could not save remembered sessions ${this.sessionFile}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      )
+    }
   }
 
-  private cookieOptions(request: Request): {
+  private pruneSessions(now: number): void {
+    for (const [key, record] of this.sessions) {
+      if (record.expiresAt <= now) this.sessions.delete(key)
+    }
+    if (this.sessions.size <= MAX_SESSIONS) return
+    const newest = [...this.sessions.entries()]
+      .sort((a, b) => b[1].createdAt - a[1].createdAt)
+      .slice(0, MAX_SESSIONS)
+    this.sessions.clear()
+    for (const [key, record] of newest) this.sessions.set(key, record)
+  }
+
+  private findSession(
+    request: Request,
+  ): { key: string; token: string; record: RememberedSession } | null {
+    const token = parseCookies(firstHeader(request.headers.cookie) ?? undefined)[GATE_COOKIE]
+    if (!token) return null
+    const key = hashToken(token)
+    const record = this.sessions.get(key)
+    if (!record) return null
+    if (record.expiresAt <= Date.now()) {
+      this.sessions.delete(key)
+      this.persistSessions()
+      return null
+    }
+    return { key, token, record }
+  }
+
+  private isAuthenticated(request: Request): boolean {
+    return this.findSession(request) !== null
+  }
+
+  /** Keep an actively used remembered device signed in (sliding half-life renewal). */
+  private renewRememberedSession(
+    request: Request,
+    response: Response,
+    session: { key: string; token: string; record: RememberedSession },
+  ): void {
+    if (!session.record.remembered) return
+    const now = Date.now()
+    if (session.record.expiresAt - now > this.rememberTtlMs / 2) return
+    session.record.expiresAt = now + this.rememberTtlMs
+    this.persistSessions()
+    response.cookie(GATE_COOKIE, session.token, this.cookieOptions(request, this.rememberTtlMs))
+  }
+
+  private createSession(remembered: boolean, expiresAt: number): string {
+    const token = randomBytes(32).toString('base64url')
+    this.sessions.set(hashToken(token), {
+      createdAt: Date.now(),
+      expiresAt,
+      remembered,
+    })
+    this.pruneSessions(Date.now())
+    this.persistSessions()
+    return token
+  }
+
+  private cookieOptions(
+    request: Request,
+    maxAge: number,
+  ): {
     httpOnly: true
     sameSite: 'lax'
     secure: boolean
@@ -335,13 +480,14 @@ export class AccessGate {
       sameSite: 'lax',
       secure: request.secure || firstHeader(request.headers['x-forwarded-proto']) === 'https',
       path: '/',
-      maxAge: this.ttlMs,
+      maxAge,
     }
   }
 
-  private setSessionCookie(request: Request, response: Response): void {
-    const id = this.createSession()
-    response.cookie(GATE_COOKIE, id, this.cookieOptions(request))
+  private setSessionCookie(request: Request, response: Response, remember = false): void {
+    const ttlMs = remember ? this.rememberTtlMs : this.ttlMs
+    const id = this.createSession(remember, Date.now() + ttlMs)
+    response.cookie(GATE_COOKIE, id, this.cookieOptions(request, ttlMs))
   }
 
   private clearSessionCookie(request: Request, response: Response): void {
@@ -496,7 +642,7 @@ export class AccessGate {
         return
       }
       this.clearFailures(this.clientKey(request))
-      this.setSessionCookie(request, response)
+      this.setSessionCookie(request, response, rememberRequested(request))
       response.redirect(303, '/')
       return
     }
@@ -519,7 +665,7 @@ export class AccessGate {
     }
 
     this.clearFailures(key)
-    this.setSessionCookie(request, response)
+    this.setSessionCookie(request, response, rememberRequested(request))
     response.redirect(303, '/')
   }
 
@@ -528,7 +674,8 @@ export class AccessGate {
       this.sendAuthPage(request, response, 'notice', 403)
       return
     }
-    if (!this.isAuthenticated(request)) {
+    const currentSession = this.findSession(request)
+    if (!currentSession) {
       this.sendAuthPage(request, response, 'login', 401, {
         error: 'Sign in before changing the password.',
       })
@@ -568,14 +715,18 @@ export class AccessGate {
       return
     }
     this.sessions.clear()
+    this.persistSessions()
     this.clearFailures(this.clientKey(request))
-    this.setSessionCookie(request, response)
+    this.setSessionCookie(request, response, currentSession.record.remembered)
     response.redirect(303, `${GATE_PATH}?updated=1`)
   }
 
   private logout(request: Request, response: Response): void {
-    const cookie = parseCookies(firstHeader(request.headers.cookie) ?? undefined)[GATE_COOKIE]
-    if (cookie) this.sessions.delete(cookie)
+    const session = this.findSession(request)
+    if (session) {
+      this.sessions.delete(session.key)
+      this.persistSessions()
+    }
     this.clearSessionCookie(request, response)
     response.redirect(303, GATE_PATH)
   }
@@ -645,7 +796,9 @@ export class AccessGate {
       return
     }
 
-    if (this.isAuthenticated(request)) {
+    const session = this.findSession(request)
+    if (session) {
+      this.renewRememberedSession(request, response, session)
       next()
       return
     }

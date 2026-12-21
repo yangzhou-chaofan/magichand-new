@@ -179,3 +179,27 @@ export interface SessionUpdateResponse {
   session: SessionRecord
   state: ForestState
 }
+
+/** A Cohub chat offered by the bridge as a source for a forked tree. */
+export interface ExternalChatSummary {
+  id: string
+  title: string
+  updatedAt?: string | null
+  active?: boolean
+}
+
+export interface ExternalChatList {
+  supported: boolean
+  sessions: ExternalChatSummary[]
+}
+
+export interface ImportSessionRequest {
+  /** A Cohub chat id or a cohub.live session URL. */
+  chat: string
+  title?: string
+}
+
+export interface ImportSessionResponse {
+  session: SessionRecord
+  state: ForestState
+}

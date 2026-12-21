@@ -54,7 +54,7 @@ npm start          # http://127.0.0.1:4318，同时提供 API 与构建后的前
 - **自由 mind map**：thought 节点可以连续添加、形成分支，树忙时也能加；之后在 Focus 里点 **Ask agent about this node**，或在下一次任务/note 触发时，agent 会看到整棵树的 outline 和该节点位置（祖先、兄弟、子节点、thought）。
 - **结果节点**：agent 把独立的表格用 `magic-table` 围栏标出，应用解析后把它提升为独立的 result node；画布卡片显示迷你表格，Focus 显示完整表格。
 - **人类 note**：输入框切到 **Note**，或通过节点 `＋` 的 **Ask agent** 创建。它不会被当前 turn 卡住：优先复用空闲的继承 session，否则立即开一个带树上下文的 fork DSH session 并行读取；如果 agent 认为需要行动，回复会成为该 note 的 result；如果不需要，回复 `No action needed.`。
-- **连续输入 / 并行继承 session**：树里有任务运行时，Continue、Note、节点 `＋` 的 Ask agent 仍然可用，不阻塞下一条 request。执行时若首选 DSH session 正忙（或重启后不可恢复），自动新建继承足够上下文的 fork session：prompt 包含完整 tree outline/路径、近期完成节点的 outcome/result、当前 active tasks 列表，并要求 agent 先判断能否安全并行（有冲突就不做冲突修改并说明需要等待什么）。节点卡片以 `⇢` 标记、Focus 显示 `Parallel session`；同一棵树的所有分支仍共享同一 UI 树和 `parentId` 结构。
+- **连续输入 / 并行继承 session**：树里有任务运行时，Continue、Note、节点 `＋` 的 Ask agent 仍然可用，不阻塞下一条 request。执行时若首选 DSH session 正忙（或重启后不可恢复），自动新建继承足够上下文的 fork session：prompt 包含完整 tree outline/路径、近期完成节点的 outcome/result、当前 active tasks 列表，并要求 agent 先判断能否安全并行（有冲突就不做冲突修改并说明需要等待什么）。fork session 建立后，后续节点直接复用该对话历史，不再每轮重复注入整棵树；节点卡片以 `⇢` 标记、Focus 显示 `Parallel session`；同一棵树的所有分支仍共享同一 UI 树和 `parentId` 结构。Cohub bridge 另外会把每棵树的状态实时写到 `.magichand/boards/<tree>.md`（Live tree board），并在首个 fork prompt 里给出路径，方便并行 task 读取最新进度和部分结果。
 - **重启不 fail task、自动续跑**：服务优雅停止或意外崩溃时，正在运行的任务会保存为「等待继续」的排队状态，不会被标成失败或取消；重启后自动续跑。续跑优先复用原 DSH session（启动时已 `session/resume`），原 session 不可用时自动 fork 并带上树上下文、已保存的部分输出、最近 activity 和 todo 状态；已完成或真正失败的任务不受影响。历史遗留的 interrupted 节点在 Focus 里提供 **Continue interrupted task**（`POST /api/nodes/:id/continue`），从保存的进度继续而不是从头重跑；归档树里的排队/中断任务保持暂停，恢复归档后继续。恢复前后同一节点可再次派发（Re-evaluate / Continue / Retry 不会被旧的去重锁卡住）。
 - **树位置上下文**：note 以及包含 thought / 分支的普通任务会带 `[Magic Hand project map]` 前导，包含完整树 outline（`◆` 标出当前节点）和 root → … → 当前节点的路径；agent 据此判断用户想做什么。
 - **Continue** 继承当前树的 DSH session；从底部输入框新建的普通任务默认指向最近一个 task / note / thought（结果节点不改变对话链）。
@@ -63,6 +63,7 @@ npm start          # http://127.0.0.1:4318，同时提供 API 与构建后的前
 - **Archive / Restore 任意树**：森林索引的树胶囊、树切换菜单、手机端索引行和当前树标题旁都可以直接把任意一棵树归档。归档不删除节点，归档后的树从森林、Activity、Mindmap 和统计中隐藏；正在运行的 turn 会在后台跑完，排队中的节点暂停。顶栏 **Archived**（手机端在森林索引里）可查看已归档树并随时 **Restore**，排队节点会恢复调度。
 - **重命名树**：森林索引的树胶囊、树切换菜单、手机端索引行、当前树标题旁和 Archived 列表都可以打开重命名对话框（`PATCH /api/sessions/:id`）；只修改树标签，保留节点、DSH session 和上下文，最长 120 字符并自动去除 Markdown。
 - **Focus**：点击卡片从原矩形弹到 `940×559` 阅读面板，画布 `blur(34px) / opacity(.4)`。prompt 和 result 现在用 GFM Markdown 渲染（粗体、列表、代码、链接、表格）；note 的 prompt/response 分栏标识。Focus 不再带插画背景，改为全宽纸面阅读列。Esc / 背景 / ✕ 关闭。
+- **文件链接预览**：Markdown 里的本地文件链接（如 `/workspace/...`、`docs/guide.md`）点击后在应用内打开预览面板，不再落到 SPA 首页；支持 Markdown、文本/代码、图片、PDF 和目录列表，带 Raw / Download 入口，外部链接仍在新标签页打开。服务端只读取允许的根目录（默认 `MAGICHAND_WORKDIR`，嵌套在 `/workspace` 下时自动加入 `/workspace`，可用 `MAGICHAND_FILE_ROOTS` 追加），拒绝越界路径与逃逸符号链接。
 - **排版与整体缩放**：字号与主题入口集中在 Runtime 面板：APPEARANCE 区域可在 System / Day / Night 之间切换（跟随系统或固定日/夜配色），TEXT SIZE 提供带滑杆的调节，支持 70%–200% 缩放并保存在 localStorage。缩放会同时放大字号以及对应界面：卡片、画布节点间距/连线、session 胶囊、Focus 面板与 rail、输入框、菜单和手机列表（大字时自动单列）；卡面和 Focus 保留低对比纸面色及状态层。
 - 顶栏 **Activity** 显示全森林 in-flight 数量；活动面板跨树列出正在运行 / 排队的任务和最近结果，点击任一任务切换到对应树。
 - 滚轮与拖动画布可平移；桌面树在 ≤900px 时退化为手机列表（和参考页一样，不在手机上画树）。
@@ -101,7 +102,22 @@ DshBridge ── stdio, newline-delimited JSON-RPC ──► dsh --profile sdk
 - DSH SDK profile 启动时加载 [`server/map-protocol.yml`](server/map-protocol.yml)：要求 agent 在回答末尾附 `magic-meta`（intent / outcome），并把独立结果表放进 `magic-table` 围栏。应用解析后剥离元数据、写入摘要字段，并把表提升为 result node。
 - SSE 在每次状态变化时推送完整 `ForestState`（当前规模很小，先保证实现简单、状态一致）。
 
-详细的 UI/motion 拆解见 [`docs/ui-teardown.md`](docs/ui-teardown.md)，DSH 协议与事件折叠见 [`docs/dsh-bridge.md`](docs/dsh-bridge.md)，公网测试步骤见 [`docs/public-testing.md`](docs/public-testing.md)。
+详细的 UI/motion 拆解见 [`docs/ui-teardown.md`](docs/ui-teardown.md)，DSH 协议与事件折叠见 [`docs/dsh-bridge.md`](docs/dsh-bridge.md)，公网测试步骤见 [`docs/public-testing.md`](docs/public-testing.md)，接入任意新 agent 平台的通用清单见 [`docs/platform-integration.md`](docs/platform-integration.md)。
+
+## 接入新的 agent 平台（一次性优化）
+
+Magic Hand 的核心不绑定具体模型平台。换一个新平台时，不需要改 UI 和调度核心，只需要写一个桥接适配器，把平台概念映射成两个对象：**一棵树 = 一个平台会话（session / chat / thread）**，**一个节点 = 一次 prompt / turn**。完整的接入顺序、能力矩阵、优化优先级和验收清单见 [`docs/platform-integration.md`](docs/platform-integration.md)。
+
+给定一个新的 agent，按这个顺序对接即可让平台获得最基本的会话继承与多任务能力：
+
+1. **最小会话能力**：创建 / 继续 / 恢复会话，向同一会话发送 prompt 并保留上下文；新建树对应新会话。
+2. **事件与终态**：把平台的 assistant 文本、tool call、todo 和 turn 终态（completed / max-tokens / error / cancelled）折叠回节点，保留错误原文；带 `magic-meta` / `magic-table` 的元数据协议只在新建会话时注入，解析后剥离。
+3. **同树多任务**：会话忙时不阻塞整棵树，优先复用空闲的继承会话，否则 fork 新会话并行；新 fork 收到整棵树 outline、当前节点路径、active tasks 和近期完成结果，由 agent 判断能否安全并行。平台支持原生 fork 时，新会话直接继承父会话历史。
+4. **上下文与共享树板**：已继承上下文的 fork 会话不重复注入整棵树；每个树把全部节点、状态、部分结果、todo 和活动实时写到 `.magichand/boards/<sessionId>.md`，prompt 给出路径，供并行任务读取最新进展。近期结果优先包含当前分支的已完成祖先，并纳入结果表。
+5. **重启恢复**：服务重启后自动恢复历史会话；运行中的任务保留部分输出、activity、todo 和原执行会话，优先续跑原会话，不可用或仍忙时自动 fork 并带上下文继续。
+6. **按平台能力补齐**：审批转发、取消 / 中断、附件、模型切换、会话列表等属于可选增强；平台没有的能力不要伪造，也不要绕过平台自身的权限 / 审批 / sandbox。
+
+平台适配器只需要实现 `initialize`、`session/prompt`、`session/resume`、`shutdown` 以及 `session.event` / `session.status` 通知；具体平台的 CLI / HTTP / SDK 调用都留在适配器内。
 
 ## 目录
 
@@ -120,13 +136,14 @@ magichand-new/
 │   ├── store.ts           sessions / nodes / scheduling state
 │   ├── dsh-bridge.ts      dsh --profile sdk stdio JSON-RPC client
 │   ├── tree-context.ts    tree outline + node-position + parallel prompt context
+│   ├── tree-board.ts      shared live tree board snapshot per session
 │   ├── dispatch-plan.ts   choose inherited vs forked DSH session per node
 │   ├── map-protocol.ts    magic-meta / magic-table parsing
 │   ├── demo-runtime.ts    simulated task execution
 │   └── demo-seed.ts       three-tree demo forest
 ├── shared/                types + title derivation
 ├── tests/                 unit tests
-├── docs/                  teardown + integration notes + screenshots
+├── docs/                  teardown, platform integration, protocol notes + screenshots
 └── .env.example
 ```
 
@@ -140,10 +157,14 @@ magichand-new/
 | `MAGICHAND_PROVIDER` | `deepseek-official` | SDK `initialize.provider` |
 | `MAGICHAND_MODEL` | `deepseek-flash` | SDK `initialize.model` |
 | `MAGICHAND_EFFORT` | `high` | SDK `reasoningEffort` |
+| `MAGICHAND_MAX_FORK_SESSIONS` | `3` | 每棵树最多保留的并行 fork 会话数；超出的排队任务等空闲槽位释放后再派发 |
 | `MAGICHAND_WORKDIR` | API 进程 cwd | DSH session 的工作目录 |
 | `MAGICHAND_STORE_DIR` | `.magichand/` | 本地状态目录（demo/live 分文件保存） |
 | `MAGICHAND_AUTH_FILE` | `.magichand/auth.json` | 单管理员密码哈希文件 |
 | `MAGICHAND_PUBLIC_ORIGINS` | 未设置 | 可选；逗号分隔的公网 origin 白名单 |
+| `MAGICHAND_FILE_ROOTS` | 未设置 | 可选；`:` 分隔的额外根目录，供 Markdown 文件链接预览读取 |
+| `MAGICHAND_HOST` | `127.0.0.1` | 监听地址；默认只监听本机，容器/反代场景可显式覆盖 |
+| `MAGICHAND_FRAME_ANCESTORS` | 未设置 | 可选；允许被指定来源通过 iframe 嵌入（CSP `frame-ancestors`） |
 | `PORT` | `4318` | API / 生产页面端口 |
 
 把 `.env.example` 复制为 `.env` 即可覆盖这些值（真实 shell 环境变量优先；`.env` 已加入 `.gitignore`）。实际系统里 DSH 的工具权限仍由 DSH 的 policy、sandbox 和审批机制决定。本仓库只透传 prompt 和事件，不绕过它们。
@@ -151,7 +172,7 @@ magichand-new/
 ## 密码管理
 
 - 初次使用：本地打开 app → 右上角 `Runtime` → `Password & access`（或直接访问 `/__gate`）→ 设置 12 位以上密码。
-- 设置后，所有浏览器都必须通过 `/__gate` 登录；登录会话是 12 小时 HttpOnly / SameSite=Lax cookie。
+- 设置后，所有浏览器都必须通过 `/__gate` 登录；登录页默认勾选 **Remember this device for 90 days**，同一设备拿到 90 天 HttpOnly / SameSite=Lax cookie，服务重启后仍然有效；不勾选则是 12 小时临时 cookie。记住设备的会话以 sha256 哈希保存在 `.magichand/auth-sessions.json`（权限 `0600`），不存明文 token，活跃使用会滑动续期。
 - 再次进入 `Runtime → Password & access` 可以改密码或退出登录；改密码会让所有其他浏览器立刻失效。
 - 密码使用带随机盐的 scrypt 哈希保存到 `.magichand/auth.json`（权限 `0600`），不保存明文。
 - 为了防止共享给公网测试者后被改密：**修改密码只允许从 localhost 发起**；公网登录者只能退出自己的会话。
@@ -168,7 +189,7 @@ magichand-new/
    cloudflared tunnel --url http://127.0.0.1:4318
    ```
    项目不会自动启动隧道。
-4. 打开隧道 URL，用刚设置的密码登录。浏览器拿到 12 小时会话 cookie。
+4. 打开隧道 URL，用刚设置的密码登录。默认勾选“Remember this device for 90 days”，浏览器拿到 90 天会话 cookie，重启服务后无需重新登录；共享设备上可取消勾选，改用 12 小时临时会话。
 5. 如果隧道改写了 `Host` / `X-Forwarded-Host` 导致 POST 被 403，把公开 URL 的 origin 填进 `MAGICHAND_PUBLIC_ORIGINS`。
 
 只测 UI 时使用 `MAGICHAND_MODE=demo`；测试真实 DSH 时至少使用独立工作区和独立 DSH home，并且只分享给受信任的测试者。完整命令、风险、验证和清理步骤见 [public-testing.md](docs/public-testing.md)。
@@ -195,6 +216,7 @@ magichand-new/
 - 项目地图：task / thought / note / result 节点；任意节点 `＋` 添加 free thought 或 Ask agent 子节点；树位置上下文（outline + path）随 note/分支任务传给 agent；模型生成的 intent / outcome 摘要；`magic-table` 结果节点；人类 note 由 agent 读取；树胶囊和 Activity 面板同步显示摘要。
 - 视角（Perspective）：每棵树可在默认 Flow、按实际工作主题自动归类的 Workstreams、按当前状态的 Progress 之间切换；桌面分组画布、Mindmap 分组大纲与手机端同步，选择保存在 localStorage。
 - 连续输入 / 并行：忙碌树不阻塞新 request；自动分配主 session / 继承 fork session，prompt 带 active tasks 与近期结果，agent 在 fork session 中判断能否安全并行；节点卡片 `⇢` 与 Focus `Parallel session` 标记 fork；重启后恢复主 session 与 fork session，恢复失败时自动 fork 新 session。
+- 新平台优化（Cohub 适配器方向）：平台支持原生 fork 时从父对话最近已成 turn 分叉并继承真实历史，失败才退回新建 + prompt 上下文；已带上下文的 fork 会话后续节点不再重复注入整棵树；近期上下文优先包含当前分支已完成祖先并纳入结果表；共享实时树板 `.magichand/boards/<sessionId>.md` 随状态刷新并在 prompt 中给出路径；平台侧仍有 active turn 时 `session/resume` 报不可用，让 Magic Hand 走带部分进度的 fork；新增 `MAGICHAND_HOST` / `MAGICHAND_FRAME_ANCESTORS` 部署适配。通用接入方法见 [`docs/platform-integration.md`](docs/platform-integration.md)。
 - 可读性：prompt/result 的 GFM Markdown 渲染（粗体/列表/代码/链接/表格），卡片和标签显示纯文本摘要；70%–200% 全局文字与界面缩放（Runtime 面板带滑杆）；卡面和 Focus 背景简化。
 - 任务可观测性：节点卡片直接透出摘要 / 状态 / 运行活动；树胶囊显示每个 session 的实时状态与最新摘要；全局 Activity 面板汇总并行任务并支持跨树切换；手机端同步显示。
 - 输入：Continue 继承（busy 时仍可用，自动并行）、New tree、Note、节点 `＋` 行内添加（Thought / Ask agent）、Focus 添加子节点与 Ask agent、submit 后收拢、错误 toast、审批条。
@@ -206,7 +228,7 @@ magichand-new/
   - `todo_write` → todo rail / focus panel 中的 AGENT TODO；
   - bash tool → tool activity 与结果回填；
   - API 重启后 `session/resume` 恢复上下文，继续追问得到 `MAGICHAND_BASH_OK_RESUMED`。
-- `npm test`：全部单测通过（覆盖密码 gate 的 HTTP 测试、map protocol 解析、tree context 构造、dispatch plan 并行 session 选择、70%–200% 缩放边界与 Focus/布局缩放、thought/分支/note 与结果节点 store 行为等）。
+- `npm test`：全部单测通过（覆盖密码 gate 的 HTTP 测试、map protocol 解析、tree context 构造、已继承 fork 去重与 fresh fork 上下文、共享树板渲染、dispatch plan 并行 session 选择、70%–200% 缩放边界与 Focus/布局缩放、thought/分支/note 与结果节点 store 行为等）。
 - `npm run build`：生产构建通过。
 
 ## 截图
@@ -231,14 +253,14 @@ magichand-new/
 ## 已知边界
 
 - 一个 DSH session 同时只运行一个 turn；并发通过不同的继承 fork session 实现，每个节点占一个 session；没有取消、per-session close。
-- 不支持 DSH 原生 `session/fork` 或把分支拆成独立 UI tree；并发使用带完整树上下文的继承 fork session，上下文由 prompt 传递而不是 DSH 原生 fork。
+- DSH SDK 本身不支持原生 `session/fork`，也不把分支拆成独立 UI tree；并发通过带完整树上下文的继承 fork session 实现。使用 Cohub bridge 时，忙时新建的 Chat 优先通过 Cohub 原生 `spaces sessions turns fork` 从父会话最近的 settled turn 分叉，从而继承真实对话历史；未建立 turn id 的旧会话才退回到新建空 Chat + prompt 上下文。
 - 不发送图片/文件附件；不处理 `user-question/ask`；没有模型 / effort 的 UI 切换。
 - 只列出由本 app 创建并保存在 `.magichand/state.live.json` 的树，不读取本机已有的 DSH session 列表。
 - 卡片以低对比纸面色作底，主体是摘要 / 状态 / 活动信息层；Focus 使用全宽纸面阅读列，不带插图。
 - 悬停避让使用距离力场近似，不是原页面捕获的 60 卡布局。
 - 没有 token 级流式文本；工具与 todo 活动是实时/step 级的。
 - 审批 UI 已接线，但 workspace-write 下的最小 bash 测试不需要审批，因此不同工具的审批边缘路径仍需更多验证。
-- 默认只 bind `127.0.0.1`，面向本地单用户；没有多用户账号隔离。公网测试使用单管理员密码，所有测试者共享一个森林、DSH session 和工作区；没有密码时任何非 loopback Host 都会被拒绝。
+- 默认只 bind `127.0.0.1`（可用 `MAGICHAND_HOST` 显式覆盖），面向本地单用户；没有多用户账号隔离。公网测试使用单管理员密码，所有测试者共享一个森林、DSH session 和工作区；没有密码时任何非 loopback Host 都会被拒绝。
 - 密码 gate 不会把访问者区分成不同用户，也不隔离浏览器到 DSH workspace 的权限；所有登录者共享同一份数据。登录 session 只保存在 API 进程内存中，重启后需要重新登录。
 - 密码修改仅允许从 localhost 发起；公网无法改密码。同一份 `MAGICHAND_AUTH_FILE` 不建议被多个正在运行的实例同时管理，密码变更后请重启其他实例。
 
@@ -252,7 +274,7 @@ npm run typecheck
 npm run build
 ```
 
-`tests/` 覆盖：cubic-bezier、damped spring、bloom 时间线、focus rect、布局 slot 与树关系、store 状态机、连续输入、dispatch plan（主 session / fork / 复用 / 不可用 fallback）、thought/note 显式父子分支、thought 转 agent note、tree context（outline/path/分支检测/并行提示）、demo seed、标题派生、map protocol 解析（metadata/表格）、访问 gate 的密码哈希 / 首次设置 / cookie / 登录限速 / 修改密码 / 过期行为。
+`tests/` 覆盖：cubic-bezier、damped spring、bloom 时间线、focus rect、布局 slot 与树关系、store 状态机、连续输入、dispatch plan（主 session / fork / 复用 / 不可用 fallback）、thought/note 显式父子分支、thought 转 agent note、tree context（outline/path/分支检测/并行提示）、demo seed、标题派生、map protocol 解析（metadata/表格）、访问 gate 的密码哈希 / 首次设置 / cookie / 记住设备跨重启 / 登录限速 / 修改密码撤销 / 过期行为。
 
 ## 设计来源
 

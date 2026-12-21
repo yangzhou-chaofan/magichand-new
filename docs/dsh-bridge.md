@@ -1,5 +1,7 @@
 # DSH bridge：把本机 agent session 接到任务森林
 
+本文只记录 DSH 协议层的细节。换一个 agent 平台时的通用接入顺序、能力矩阵和一次性优化清单见 [`platform-integration.md`](platform-integration.md)。
+
 ## 1. 核心映射
 
 本仓库没有把“一个 UI 节点”直接当成一个独立 DSH session。更贴合用户心智的映射是：
@@ -95,9 +97,14 @@ npm run start
 
 - 新节点初始 `queued`，UI 立刻通过 SSE 收到。
 - `bridge.prompt(sessionId, prompt)` 调用 `session/prompt`；返回的 `messageId` 存在节点的 `dshMessageId`。
-- 同一个 DSH session 仍然一次只允许一个 active task（SDK 通知只带 `sessionId`，没有 per-prompt 完成事件）。但入口不再因为树忙而拒绝请求，也不阻塞 Continue：`dispatch-plan.ts` 会沿父节点链找首选的继承 DSH session；如果它正忙或重启后无法恢复，就新建一个 fork DSH session（`execDshSessionId`，节点标记 `forked: true`）并行执行。
-- fork session 收到完整的 tree outline/路径、近期完成节点的 outcome/result，以及当前 active tasks 列表；prompt 明确要求 agent 先判断该 request 是否能安全并行，若与其他 active task 有冲突/依赖则不要做冲突改动，只说明需要等待什么。
-- 节点结束或失败后对应的 `activeByDshSession` 释放；之后子节点可以复用这个空闲的 fork session。重启时主 session 与节点用过的 fork session 都会尝试 `session/resume`，失败的 session id 标记为 unavailable，下一次请求会再 fork 一个带上下文的新 session。
+- 同一个 DSH session 仍然一次只允许一个 active task（SDK 通知只带 `sessionId`，没有 per-prompt 完成事件）。但入口不再因为树忙而拒绝请求，也不阻塞 Continue：`dispatch-plan.ts` 会沿父节点链找首选的继承 DSH session；如果它正忙或重启后无法恢复，优先复用树里其他空闲的 fork session（先找祖先路径上的，再找最近使用过的），都没有时才新建一个 fork DSH session（`execDshSessionId`，节点标记 `forked: true`）并行执行。
+- 每棵树最多保留 `MAGICHAND_MAX_FORK_SESSIONS`（默认 3）个 fork session；如果并发槽全忙，新任务会保持 `queued`，等某个 turn 结束、空闲槽释放后由队列泵自动派发，不再为每个请求无限 fork。
+- 新建 fork session 收到完整的 tree outline/路径、近期完成节点的 outcome/result，以及当前 active tasks 列表；prompt 明确要求 agent 先判断该 request 是否能安全并行，若与其他 active task 有冲突/依赖则不要做冲突改动，只说明需要等待什么。
+- fork session 在首个节点注入完整上下文；同一 fork 会话的后续节点视为正常对话续写，只带一行 Live tree board 路径，不再重复注入整棵树。若把空闲 fork 复用到另一条分支，会重新注入当前 tree outline、active tasks、近期结果和 `[Reused parallel session]` 提示，避免沿用旧分支的计划。
+- 服务端把每棵树的实时状态写到 `.magichand/boards/<tree>.md`（active tasks、部分 result、todos、最近活动），供并行 task 按需读取；prompt 只提供路径，不把整份快照塞进上下文。
+- 轻量按需取读：board 的每个节点列出其 `chat`（Cohub chat id），并行 agent 可用 `node scripts/read-context.mjs --store <storeDir> <nodeId>` 或只读接口 `GET /api/nodes/:id/context` 读取单个节点的完整 prompt/result/todos/activity（不受 board 截断限制）；需要某个 chat 的原始对话时，再用 `cohub spaces sessions turns ls <chatId> --json` 读取对应 turns。prompt 只附加一行按需读取命令，默认不把其他 chat 的历史全量注入。
+- 使用 Cohub shim 时，shim 会记录每个 Chat 最近 settled 的 turn id；新建 fork session 优先调用 `cohub spaces sessions turns fork <chatId> <turnId>` 继承父对话历史，失败才退回 `sessions create` 空 Chat。重启后的 `session/resume` 如果发现该 Chat 仍有 running/queued turn，会返回不可用，让 Magic Hand 走带部分进度的 fork 流程。
+- 节点结束或失败后对应的 `activeByDshSession` 释放，空闲 fork 回到树内复用池；恢复中的节点（`resumeRequested`）不走复用池，原会话不可用时仍新建带部分进度的 fork。重启时主 session 与节点用过的 fork session 都会尝试 `session/resume`，失败的 session id 标记为 unavailable，不算进 fork 上限，下一次请求会再 fork 一个带上下文的新 session。
 - UI 的 Continue / Note / 节点 Ask agent 在树忙时保持可用；节点卡片 `⇢` 和 Focus 的 `Parallel session` 标记 fork session。
 
 ## 4. 事件折叠
@@ -190,7 +197,7 @@ SDK 的 `session.event` 携带完整 `SessionEvent`：
 
 - HTTP server 只绑定 `127.0.0.1:4318`（端口可用环境变量覆盖）。
 - 默认没有密码：任何非 loopback Host 都会被拒绝；没有密码时 localhost 直接可用，`/api` 的 Origin 只接受 loopback。公网测试前需要先在 localhost 的 `/__gate` 设置管理员密码。
-- 密码写入 `.magichand/auth.json`（可配置 `MAGICHAND_AUTH_FILE`），使用随机盐 + scrypt 哈希；设置后所有浏览器都要通过 `/__gate` 登录并拿到 12 小时 HttpOnly / SameSite=Lax session cookie。修改密码只允许从 localhost 发起，并会撤销其他全部 session；公网登录者只能退出登录。
+- 密码写入 `.magichand/auth.json`（可配置 `MAGICHAND_AUTH_FILE`），使用随机盐 + scrypt 哈希；设置后所有浏览器都要通过 `/__gate` 登录。默认勾选“Remember this device for 90 days”时拿到 90 天 HttpOnly / SameSite=Lax cookie，会话 token 哈希持久化在密码文件旁的 `auth-sessions.json`（权限 `0600`），重启服务后仍有效并滑动续期；不勾选则为 12 小时内存会话。修改密码只允许从 localhost 发起，并会撤销其他全部 session 和记住的设备；退出登录会撤销当前设备；公网登录者只能退出登录。
 - 登录失败按客户端 IP 限速（10 分钟 5 次，锁 5 分钟）；可选用 `MAGICHAND_PUBLIC_ORIGINS` 补充被反向代理或隧道改写 Host 时的 origin。公开入口仍是单管理员密码，不是多用户账号系统。详见 [`public-testing.md`](public-testing.md)。
 - prompt 限制 24k 字符；API 请求体限制 256kb。
 - DSH 子进程环境：

@@ -51,12 +51,13 @@ function newPasswordService(configured = false): PasswordService {
 
 async function startHarness(
   passwords: PasswordService,
-  options: { publicOrigins?: string[]; sessionTtlMs?: number } = {},
+  options: { publicOrigins?: string[]; sessionTtlMs?: number; rememberTtlMs?: number } = {},
 ): Promise<{ base: string; gate: AccessGate }> {
   const gate = new AccessGate({
     passwords,
     publicOrigins: options.publicOrigins,
     sessionTtlMs: options.sessionTtlMs,
+    rememberTtlMs: options.rememberTtlMs,
   })
   const app = express()
   app.use(express.urlencoded({ extended: false }))
@@ -266,7 +267,9 @@ describe('password gate over HTTP', () => {
 
     const setupPage = await fetch(`${base}/__gate`)
     expect(setupPage.status).toBe(200)
-    expect(await setupPage.text()).toContain('Set an access password.')
+    const setupPageHtml = await setupPage.text()
+    expect(setupPageHtml).toContain('Set an access password.')
+    expect(setupPageHtml).toContain('Remember this device for 90 days')
 
     const short = await setup(base, 'short')
     expect(short.status).toBe(400)
@@ -295,7 +298,9 @@ describe('password gate over HTTP', () => {
 
     const pageWithoutCookie = await fetch(`${base}/`)
     expect(pageWithoutCookie.status).toBe(200)
-    expect(await pageWithoutCookie.text()).toContain('Sign in to this workspace.')
+    const loginPage = await pageWithoutCookie.text()
+    expect(loginPage).toContain('Sign in to this workspace.')
+    expect(loginPage).toContain('Remember this device for 90 days')
 
     const manage = await fetch(`${base}/__gate`, { headers: { cookie } })
     expect(manage.status).toBe(200)
@@ -433,6 +438,90 @@ describe('password gate over HTTP', () => {
     expect((await signIn(base, PASSWORD)).status).toBe(401)
     const relogin = await signIn(base, 'another long password')
     expect(relogin.status).toBe(303)
+  })
+
+  it('remembers a device across restarts and forgets it on logout', async () => {
+    const passwordFile = temporaryPasswordFile()
+    const passwords = new PasswordService(passwordFile, TEST_PARAMS)
+    passwords.setPassword(PASSWORD)
+    const { base } = await startHarness(passwords)
+
+    const loginBody = form({ password: PASSWORD, remember: '1' })
+    const login = await fetch(`${base}/__gate`, {
+      method: 'POST',
+      headers: loginBody.headers,
+      body: loginBody.body,
+      redirect: 'manual',
+    })
+    expect(login.status).toBe(303)
+    const cookie = sessionCookie(login)
+    const rawToken = cookie.slice(cookie.indexOf('=') + 1)
+    const setCookie = login.headers.get('set-cookie') ?? ''
+    expect(setCookie).toContain('Max-Age=7776000')
+    expect(setCookie).toContain('HttpOnly')
+    expect((await fetch(`${base}/api/ping`, { headers: { cookie } })).status).toBe(200)
+
+    const sessionFile = path.join(path.dirname(passwordFile), 'auth-sessions.json')
+    expect(fs.existsSync(sessionFile)).toBe(true)
+    const stored = JSON.parse(fs.readFileSync(sessionFile, 'utf8'))
+    expect(Object.keys(stored.sessions)).toHaveLength(1)
+    expect(fs.readFileSync(sessionFile, 'utf8')).not.toContain(rawToken)
+
+    const restarted = await startHarness(new PasswordService(passwordFile, TEST_PARAMS))
+    expect((await fetch(`${restarted.base}/api/ping`, { headers: { cookie } })).status).toBe(200)
+
+    const logout = await fetch(`${restarted.base}/__gate/logout`, {
+      method: 'POST',
+      headers: { cookie },
+      redirect: 'manual',
+    })
+    expect(logout.status).toBe(303)
+    expect((await fetch(`${restarted.base}/api/ping`, { headers: { cookie } })).status).toBe(401)
+
+    const restartedAgain = await startHarness(new PasswordService(passwordFile, TEST_PARAMS))
+    expect((await fetch(`${restartedAgain.base}/api/ping`, { headers: { cookie } })).status).toBe(401)
+  })
+
+  it('does not restore an unremembered session after a restart', async () => {
+    const passwordFile = temporaryPasswordFile()
+    const passwords = new PasswordService(passwordFile, TEST_PARAMS)
+    passwords.setPassword(PASSWORD)
+    const { base } = await startHarness(passwords)
+    const login = await signIn(base)
+    expect(login.headers.get('set-cookie')).toContain('Max-Age=43200')
+    const cookie = sessionCookie(login)
+
+    const restarted = await startHarness(new PasswordService(passwordFile, TEST_PARAMS))
+    expect((await fetch(`${restarted.base}/api/ping`, { headers: { cookie } })).status).toBe(401)
+  })
+
+  it('revokes remembered devices on password change across restarts', async () => {
+    const passwordFile = temporaryPasswordFile()
+    const passwords = new PasswordService(passwordFile, TEST_PARAMS)
+    passwords.setPassword(PASSWORD)
+    const { base } = await startHarness(passwords)
+    const login = await fetch(`${base}/__gate`, {
+      method: 'POST',
+      headers: form({ password: PASSWORD, remember: '1' }).headers,
+      body: form({ password: PASSWORD, remember: '1' }).body,
+      redirect: 'manual',
+    })
+    const cookie = sessionCookie(login)
+
+    const nextPassword = 'another long remembered password'
+    const changeBody = form({ current: PASSWORD, next: nextPassword, confirm: nextPassword })
+    const changed = await fetch(`${base}/__gate/password`, {
+      method: 'POST',
+      headers: { ...changeBody.headers, cookie },
+      body: changeBody.body,
+      redirect: 'manual',
+    })
+    expect(changed.status).toBe(303)
+    const newCookie = sessionCookie(changed)
+
+    const restarted = await startHarness(new PasswordService(passwordFile, TEST_PARAMS))
+    expect((await fetch(`${restarted.base}/api/ping`, { headers: { cookie } })).status).toBe(401)
+    expect((await fetch(`${restarted.base}/api/ping`, { headers: { cookie: newCookie } })).status).toBe(200)
   })
 
   it('expires sessions', async () => {

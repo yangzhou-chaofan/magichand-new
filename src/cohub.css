@@ -1,0 +1,574 @@
+/* Cohub identity section (Runtime popover) and tree lineage drawer. */
+
+.runtime-cohub {
+  padding: 2px 0 13px;
+  border-bottom: 1px solid rgb(var(--ink-rgb) / 0.09);
+}
+
+.runtime-cohub__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.runtime-cohub__title {
+  margin: 3px 0 0;
+  color: rgb(var(--ink-rgb) / 0.78);
+  font-size: calc((13px) * var(--ui-font-scale, 1));
+  line-height: calc((18px) * var(--ui-font-scale, 1));
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+
+.runtime-cohub__refresh {
+  flex: none;
+  height: 23px;
+  padding: 0 9px;
+  border: 1px solid rgb(var(--ink-rgb) / 0.12);
+  border-radius: 8px;
+  background: rgb(var(--ink-rgb) / 0.03);
+  color: rgb(var(--ink-rgb) / 0.62);
+  font-size: calc((9.5px) * var(--ui-font-scale, 1));
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    background 0.16s ease,
+    border-color 0.16s ease,
+    color 0.16s ease;
+}
+
+.runtime-cohub__refresh:hover:not(:disabled) {
+  border-color: rgb(var(--ink-rgb) / 0.24);
+  background: rgb(var(--ink-rgb) / 0.06);
+  color: var(--ink);
+}
+
+.runtime-cohub__refresh:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.runtime-cohub__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px 14px;
+  margin: 10px 0 4px;
+}
+
+.runtime-cohub__grid > div {
+  min-width: 0;
+}
+
+.runtime-cohub__wide {
+  grid-column: 1 / -1;
+}
+
+.runtime-cohub__grid dt {
+  color: rgb(var(--ink-rgb) / 0.4);
+  font-size: calc((9px) * var(--ui-font-scale, 1));
+  line-height: calc((12px) * var(--ui-font-scale, 1));
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+}
+
+.runtime-cohub__grid dd {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 3px 0 0;
+  overflow-wrap: anywhere;
+  color: rgb(var(--ink-rgb) / 0.8);
+  font-size: calc((11.5px) * var(--ui-font-scale, 1));
+  line-height: calc((16px) * var(--ui-font-scale, 1));
+}
+
+.runtime-cohub__id-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.runtime-cohub__id-row code {
+  min-width: 0;
+  overflow: hidden;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgb(var(--ink-rgb) / 0.05);
+  font-family: var(--mono);
+  font-size: calc((10px) * var(--ui-font-scale, 1));
+  line-height: calc((15px) * var(--ui-font-scale, 1));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.runtime-cohub__copy {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 3px;
+  padding: 2px 5px;
+  border-radius: 6px;
+  color: rgb(var(--ink-rgb) / 0.5);
+  font-size: calc((9px) * var(--ui-font-scale, 1));
+  line-height: 1.2;
+  cursor: pointer;
+  transition:
+    background 0.16s ease,
+    color 0.16s ease;
+}
+
+.runtime-cohub__copy:hover {
+  background: rgb(var(--ink-rgb) / 0.06);
+  color: var(--ink);
+}
+
+.runtime-cohub__source {
+  margin: 6px 0 0;
+  overflow-wrap: anywhere;
+  color: rgb(var(--ink-rgb) / 0.4);
+  font-size: calc((9.5px) * var(--ui-font-scale, 1));
+  line-height: 1.4;
+}
+
+.runtime-cohub__error {
+  margin: 6px 0 0;
+  color: var(--error);
+  font-size: calc((10px) * var(--ui-font-scale, 1));
+  line-height: 1.45;
+}
+
+/* Top bar trigger */
+.link-button--cohub {
+  gap: 6px;
+}
+
+/* Lineage drawer */
+.cohub-lineage-layer {
+  z-index: 88;
+}
+
+.cohub-lineage-layer .activity-card.cohub-panel {
+  left: auto;
+  right: 28px;
+  top: 82px;
+  display: flex;
+  flex-direction: column;
+  width: min(460px, calc(100vw - 32px));
+  max-height: min(calc(100vh - 130px), 760px);
+  overflow-y: auto;
+  padding: 16px 15px 14px;
+  background: var(--surface);
+  scrollbar-width: thin;
+}
+
+.cohub-panel__tree-title {
+  overflow: hidden;
+  min-width: 0;
+  max-width: 280px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cohub-panel__summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin-top: 12px;
+  padding: 9px 2px;
+  border-top: 1px solid rgb(var(--ink-rgb) / 0.09);
+  border-bottom: 1px solid rgb(var(--ink-rgb) / 0.09);
+  color: rgb(var(--ink-rgb) / 0.55);
+  font-size: calc((10.5px) * var(--ui-font-scale, 1));
+  line-height: calc((14px) * var(--ui-font-scale, 1));
+}
+
+.cohub-summary__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.cohub-summary__item code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgb(var(--ink-rgb) / 0.05);
+  font-family: var(--mono);
+  font-size: calc((9.5px) * var(--ui-font-scale, 1));
+}
+
+.cohub-panel__section {
+  margin-top: 14px;
+}
+
+.cohub-section__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 2px 7px;
+  color: rgb(var(--ink-rgb) / 0.45);
+  font-size: calc((9.5px) * var(--ui-font-scale, 1));
+  line-height: 1.2;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.cohub-section__count {
+  letter-spacing: 0.04em;
+  text-transform: none;
+  font-weight: 400;
+  color: rgb(var(--ink-rgb) / 0.38);
+}
+
+.cohub-chat {
+  padding: 10px 11px;
+  border: 1px solid rgb(var(--ink-rgb) / 0.1);
+  border-radius: 12px;
+  background: rgb(var(--ink-rgb) / 0.02);
+}
+
+.cohub-chat.is-fork {
+  border-left: 2px solid rgb(var(--ink-rgb) / 0.18);
+}
+
+.cohub-fork-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cohub-chat__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cohub-chat__title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  color: rgb(var(--ink-rgb) / 0.85);
+  font-size: calc((12.5px) * var(--ui-font-scale, 1));
+  line-height: 1.35;
+}
+
+.cohub-chat__title strong {
+  overflow: hidden;
+  min-width: 0;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cohub-role {
+  flex: none;
+  padding: 2px 5px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  font-size: calc((8.5px) * var(--ui-font-scale, 1));
+  line-height: 1.1;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+}
+
+.cohub-role.is-main {
+  border-color: rgb(var(--live-rgb) / 0.22);
+  background: rgb(var(--live-rgb) / 0.1);
+  color: var(--live-ink);
+}
+
+.cohub-role.is-fork {
+  border-color: rgb(var(--ink-rgb) / 0.14);
+  background: rgb(var(--ink-rgb) / 0.05);
+  color: rgb(var(--ink-rgb) / 0.62);
+}
+
+.cohub-chat__status {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 5px;
+  padding-top: 1px;
+  color: rgb(var(--ink-rgb) / 0.5);
+  font-size: calc((9.5px) * var(--ui-font-scale, 1));
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.cohub-chat__ids {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px solid rgb(var(--ink-rgb) / 0.07);
+}
+
+.cohub-id-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: calc((10.5px) * var(--ui-font-scale, 1));
+  line-height: 1.45;
+}
+
+.cohub-id-row__label {
+  flex: 0 0 74px;
+  color: rgb(var(--ink-rgb) / 0.4);
+  font-size: calc((9px) * var(--ui-font-scale, 1));
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.cohub-id-row__value {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-width: 0;
+  color: rgb(var(--ink-rgb) / 0.72);
+}
+
+.cohub-id-row__value code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgb(var(--ink-rgb) / 0.05);
+  font-family: var(--mono);
+  font-size: calc((10px) * var(--ui-font-scale, 1));
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.cohub-origin {
+  color: rgb(var(--ink-rgb) / 0.55);
+  font-size: calc((10px) * var(--ui-font-scale, 1));
+}
+
+.cohub-id-row__missing {
+  color: rgb(var(--ink-rgb) / 0.35);
+  font-size: calc((10px) * var(--ui-font-scale, 1));
+  font-style: italic;
+}
+
+.cohub-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 5px;
+  border-radius: 5px;
+  color: rgb(var(--ink-rgb) / 0.48);
+  font-size: calc((9px) * var(--ui-font-scale, 1));
+  line-height: 1.2;
+  cursor: pointer;
+  transition:
+    background 0.16s ease,
+    color 0.16s ease;
+}
+
+.cohub-copy:hover {
+  background: rgb(var(--ink-rgb) / 0.06);
+  color: var(--ink);
+}
+
+.cohub-chat__time {
+  margin: 2px 0 0;
+  color: rgb(var(--ink-rgb) / 0.42);
+  font-size: calc((9.5px) * var(--ui-font-scale, 1));
+  line-height: 1.35;
+}
+
+.cohub-chat__nodes {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 8px 0 0;
+  padding: 7px 0 0;
+  border-top: 1px dashed rgb(var(--ink-rgb) / 0.1);
+  list-style: none;
+}
+
+.cohub-node {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: rgb(var(--ink-rgb) / 0.68);
+  font-size: calc((10.5px) * var(--ui-font-scale, 1));
+  line-height: 1.35;
+}
+
+.cohub-node__title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cohub-node__state {
+  flex: none;
+  color: rgb(var(--ink-rgb) / 0.42);
+  font-size: calc((9px) * var(--ui-font-scale, 1));
+}
+
+.cohub-empty {
+  margin: 0;
+  padding: 11px;
+  border: 1px dashed rgb(var(--ink-rgb) / 0.14);
+  border-radius: 11px;
+  color: rgb(var(--ink-rgb) / 0.48);
+  font-size: calc((10.5px) * var(--ui-font-scale, 1));
+  line-height: 1.5;
+}
+
+.cohub-panel__note {
+  margin: 13px 0 0;
+  overflow-wrap: anywhere;
+  color: rgb(var(--ink-rgb) / 0.38);
+  font-size: calc((9.5px) * var(--ui-font-scale, 1));
+  line-height: 1.45;
+}
+
+.cohub-panel__error {
+  margin: 10px 0 0;
+  color: var(--error);
+  font-size: calc((10px) * var(--ui-font-scale, 1));
+  line-height: 1.45;
+}
+
+@media (max-width: 640px) {
+  .cohub-lineage-layer .activity-card.cohub-panel {
+    top: 70px;
+    right: 16px;
+    width: calc(100vw - 32px);
+    max-height: calc(100vh - 100px);
+  }
+
+  .cohub-panel__tree-title {
+    max-width: 170px;
+  }
+}
+
+/* Tree lineage embedded in the Runtime popover */
+.runtime-cohub-lineage {
+  margin: 0 0 12px;
+  padding: 10px 0 2px;
+  border-bottom: 1px solid rgb(var(--ink-rgb) / 0.09);
+}
+
+.runtime-cohub-lineage__summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  cursor: pointer;
+  list-style: none;
+  color: rgb(var(--ink-rgb) / 0.62);
+  font-size: calc((10px) * var(--ui-font-scale, 1));
+  line-height: 1.35;
+}
+
+.runtime-cohub-lineage__summary::-webkit-details-marker {
+  display: none;
+}
+
+.runtime-cohub-lineage__summary::before {
+  content: '▸';
+  flex: none;
+  color: rgb(var(--ink-rgb) / 0.4);
+  font-size: 10px;
+  transition: transform 0.15s ease;
+}
+
+.runtime-cohub-lineage[open] .runtime-cohub-lineage__summary::before {
+  transform: rotate(90deg);
+}
+
+.runtime-cohub-lineage__label {
+  flex: none;
+  color: rgb(var(--ink-rgb) / 0.42);
+  font-size: calc((9px) * var(--ui-font-scale, 1));
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.runtime-cohub-lineage__tree {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: rgb(var(--ink-rgb) / 0.78);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.runtime-cohub-lineage__meta {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 4px;
+  color: rgb(var(--ink-rgb) / 0.45);
+  font-size: calc((9.5px) * var(--ui-font-scale, 1));
+}
+
+.runtime-cohub-lineage__body {
+  margin-top: 9px;
+  padding: 7px 0 9px;
+  border-top: 1px solid rgb(var(--ink-rgb) / 0.07);
+}
+
+.runtime-cohub-lineage__toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.runtime-cohub-lineage__bridge {
+  color: rgb(var(--ink-rgb) / 0.45);
+  font-size: calc((9.5px) * var(--ui-font-scale, 1));
+}
+
+.runtime-cohub-lineage__refresh {
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid rgb(var(--ink-rgb) / 0.12);
+  border-radius: 7px;
+  background: rgb(var(--ink-rgb) / 0.03);
+  color: rgb(var(--ink-rgb) / 0.58);
+  font-size: calc((9px) * var(--ui-font-scale, 1));
+  line-height: 1;
+  cursor: pointer;
+}
+
+.runtime-cohub-lineage__refresh:hover:not(:disabled) {
+  border-color: rgb(var(--ink-rgb) / 0.24);
+  background: rgb(var(--ink-rgb) / 0.06);
+  color: var(--ink);
+}
+
+.runtime-cohub-lineage__refresh:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.runtime-cohub-lineage .cohub-panel__summary {
+  margin-top: 8px;
+}
+
+.runtime-cohub-lineage .cohub-panel__section {
+  margin-top: 11px;
+}
+
+.runtime-cohub-lineage .cohub-panel__note {
+  margin-top: 10px;
+}

@@ -1,0 +1,82 @@
+.runtime-update {
+  margin-top: 13px;
+  padding-top: 11px;
+  border-top: 1px solid rgb(var(--ink-rgb) / 0.09);
+}
+
+.runtime-update__hint {
+  margin: 4px 0 8px;
+  color: rgb(var(--ink-rgb) / 0.48);
+  font-size: calc(11px * var(--ui-font-scale, 1));
+  line-height: 1.5;
+}
+
+.runtime-update__button {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
+  padding: 6px 12px;
+  border: 1px solid rgb(var(--ink-rgb) / 0.16);
+  border-radius: 999px;
+  background: transparent;
+  color: rgb(var(--ink-rgb) / 0.72);
+  font: inherit;
+  font-size: calc(11px * var(--ui-font-scale, 1));
+  line-height: 1.2;
+  cursor: pointer;
+  transition:
+    color 0.2s ease,
+    border-color 0.2s ease,
+    background-color 0.2s ease,
+    opacity 0.2s ease;
+}
+
+.runtime-update__button:hover:not(:disabled) {
+  color: var(--ink);
+  border-color: rgb(var(--ink-rgb) / 0.35);
+}
+
+.runtime-update__button.is-primary {
+  color: rgb(var(--ink-rgb) / 0.86);
+  border-color: rgb(var(--ink-rgb) / 0.28);
+  background: rgb(var(--ink-rgb) / 0.04);
+}
+
+.runtime-update__button:disabled {
+  cursor: progress;
+  opacity: 0.6;
+}
+
+.runtime-update__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.runtime-update__warning,
+.runtime-update__status,
+.runtime-update__error {
+  margin: 0 0 8px;
+  font-size: calc(11px * var(--ui-font-scale, 1));
+  line-height: 1.5;
+}
+
+.runtime-update__warning {
+  color: rgb(var(--ink-rgb) / 0.62);
+}
+
+.runtime-update__status {
+  margin-top: 8px;
+  margin-bottom: 0;
+  color: rgb(var(--ink-rgb) / 0.52);
+}
+
+.runtime-update__error {
+  margin-top: 8px;
+  margin-bottom: 0;
+  color: var(--warn);
+  white-space: pre-wrap;
+  word-break: break-word;
+}

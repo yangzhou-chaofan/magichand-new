@@ -9,13 +9,17 @@ import type { CardSizeRange } from '../lib/card-size'
 import type { Theme, ThemePreference } from '../lib/theme'
 import { BloomDensityControl } from './BloomDensityControl'
 import { CardSizeControl } from './CardSizeControl'
+import { CohubIdentitySection } from './CohubIdentitySection'
+import { CohubLineageSection } from './CohubLineagePanel'
 import { CloseIcon } from './Icons'
+import { RuntimeRestartSection } from './RuntimeRestartSection'
 import { TextSizeControl } from './TextSizeControl'
 import { ThemeToggle } from './ThemeToggle'
 
 interface RuntimePopoverProps {
   state: ForestState
   connection: 'connecting' | 'connected' | 'reconnecting'
+  selectedSessionId: string | null
   onClose: () => void
   textScale: number
   canDecreaseTextSize: boolean
@@ -47,6 +51,7 @@ function shortenHome(value: string): string {
 export function RuntimePopover({
   state,
   connection,
+  selectedSessionId,
   onClose,
   textScale,
   canDecreaseTextSize,
@@ -71,6 +76,9 @@ export function RuntimePopover({
   onTimeZoneChange,
 }: RuntimePopoverProps) {
   const { runtime } = state
+  const selectedSession = selectedSessionId
+    ? state.sessions.find((session) => session.id === selectedSessionId)
+    : undefined
   const timeZones = listFilterTimeZones()
   const zoneOptions =
     timeZonePreference !== BROWSER_TIME_ZONE && !timeZones.includes(timeZonePreference)
@@ -151,6 +159,11 @@ export function RuntimePopover({
             </div>
           )}
         </dl>
+
+        <CohubIdentitySection mode={runtime.mode} />
+        {selectedSession && (
+          <CohubLineageSection session={selectedSession} nodes={state.nodes} />
+        )}
 
         <div className="runtime-timezone">
           <div>
@@ -245,6 +258,7 @@ export function RuntimePopover({
             ? 'A tree is a shared map of prompts, human notes, and agent results in one DSH session. Continuing a tree keeps the session; a new tree starts a separate DSH session.'
             : 'Prompts are simulated locally. Set MAGICHAND_MODE=live and restart to send tasks to the local DSH SDK.'}
         </p>
+        <RuntimeRestartSection />
         <a className="runtime-card__manage" href="/__gate">
           <span>Password &amp; access</span>
           <span aria-hidden="true">→</span>
