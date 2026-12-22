@@ -146,6 +146,36 @@ describe('magic-expand tree expansion', () => {
     expect(again).toHaveLength(0)
   })
 
+
+  it('caps magic-expand output and groups overflow for the same target path', () => {
+    const forest = makeStore()
+    const { sitemap } = seedWeeklyTree(forest)
+    const bullets = Array.from({ length: 12 }, (_, index) => `- Item ${index + 1}`)
+    const parsed = parseMapResult(
+      [
+        '```magic-expand tree="周计划"',
+        '## 角色CTR优化 / 百科UI / Sitemap更新',
+        ...bullets,
+        '```',
+      ].join('\n'),
+    )
+    expect(parsed.expansions?.reduce((total, expansion) => total + expansion.nodes.length, 0)).toBe(9)
+    expect(parsed.text).toContain('[Expanded tree: 周计划 (+9 nodes)]')
+    const added = forest.applyTreeExpansions(parsed.expansions ?? [])
+    expect(added).toHaveLength(9)
+    expect(added.slice(0, 8).map((node) => node.title)).toEqual(
+      Array.from({ length: 8 }, (_, index) => `Item ${index + 1}`),
+    )
+    expect(added[8]).toMatchObject({
+      parentId: sitemap.id,
+      title: 'More thoughts (4)',
+      kind: 'note',
+      author: 'agent',
+    })
+    expect(added[8].result).toContain('- Item 9')
+    expect(added[8].result).toContain('- Item 12')
+  })
+
   it('applies saved magic-expand blocks once on boot', () => {
     const now = '2026-01-01T00:00:00.000Z'
     const session: SessionRecord = {

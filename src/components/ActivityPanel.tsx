@@ -16,6 +16,7 @@ import {
   statusLabel,
   taskPreview,
 } from '../lib/format'
+import { ActivityReason } from './ActivityReason'
 import { CloseIcon, GanttIcon } from './Icons'
 import { useLiveClock } from '../hooks/useLiveClock'
 import {
@@ -147,7 +148,7 @@ function ActivityRow({
         : 'QUEUE'
     : preview.label
   const activityAria = currentSummary
-    ? `. ${activityLabel(currentSummary)}${currentReason ? `, why: ${currentReason}` : ''}`
+    ? `. ${activityLabel(currentSummary)}${currentReason ? `, why: ${stripMarkdown(currentReason)}` : ''}`
     : ''
 
   return (
@@ -182,10 +183,7 @@ function ActivityRow({
               <span className="activity-row__now-target">{currentSummary.target}</span>
             )}
             {currentReason && (
-              <span className="activity-row__now-why" title={currentReason}>
-                <span className="activity-row__now-why-tag">why</span>
-                {currentReason}
-              </span>
+              <ActivityReason className="activity-row__now-why" reason={currentReason} />
             )}
           </span>
         </span>

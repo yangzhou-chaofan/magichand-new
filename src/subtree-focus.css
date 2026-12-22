@@ -1,0 +1,90 @@
+/* Subtree focus behaves like a removable filter: when a card is focused, its
+   node and descendants are shown as a new tree rooted at that node. */
+
+.subtree-focus-chip {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 1 auto;
+  gap: calc(6px * min(var(--ui-scale, 1), 1.4));
+  min-width: 0;
+  max-width: calc(220px * min(var(--ui-scale, 1), 1.25));
+  padding: calc(5px * min(var(--ui-scale, 1), 1.4))
+    calc(5px * min(var(--ui-scale, 1), 1.4)) calc(5px * min(var(--ui-scale, 1), 1.4))
+    calc(10px * min(var(--ui-scale, 1), 1.4));
+  border: 1px solid rgb(var(--ink-rgb) / 0.24);
+  border-radius: 999px;
+  background: rgb(var(--surface-rgb) / 0.9);
+  box-shadow: 0 10px 24px -22px rgba(0, 0, 0, 0.4);
+  backdrop-filter: blur(14px);
+  color: rgb(var(--ink-rgb) / 0.74);
+  font-size: calc(11.5px * var(--ui-font-scale, 1));
+  line-height: 1.2;
+  font-weight: 550;
+  letter-spacing: 0.005em;
+  white-space: nowrap;
+  animation: subtree-chip-in 0.2s var(--archive-ease) both;
+}
+
+.subtree-focus-chip > svg {
+  flex: none;
+  color: rgb(var(--ink-rgb) / 0.56);
+}
+
+.subtree-focus-chip__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.subtree-focus-chip__prefix {
+  margin-right: 0.4em;
+  color: rgb(var(--ink-rgb) / 0.42);
+  font-size: calc(9px * var(--ui-font-scale, 1));
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.subtree-focus-chip__clear {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: calc(18px * min(var(--ui-scale, 1), 1.4));
+  height: calc(18px * min(var(--ui-scale, 1), 1.4));
+  border-radius: 50%;
+  color: rgb(var(--ink-rgb) / 0.48);
+  transition:
+    color 0.16s ease,
+    background 0.16s ease;
+}
+
+.subtree-focus-chip__clear:hover {
+  background: rgb(var(--ink-rgb) / 0.07);
+  color: var(--ink);
+}
+
+.subtree-focus-chip__clear:focus-visible {
+  outline: 1px solid rgb(var(--node-ink) / 0.72);
+  outline-offset: 2px;
+}
+
+.mobile-filter-row .subtree-focus-chip {
+  max-width: calc(100vw - 150px);
+}
+
+@keyframes subtree-chip-in {
+  from {
+    opacity: 0;
+    transform: translateY(-2px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .subtree-focus-chip {
+    animation: none;
+  }
+}

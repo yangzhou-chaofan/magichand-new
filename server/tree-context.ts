@@ -177,6 +177,13 @@ export interface NodePromptOptions {
   boardPath?: string
   /** Command template for reading one node's full context on demand. */
   contextCommand?: string
+  /**
+   * True when the scheduler rotated away from an over-budget chat and opened
+   * a fresh compact session instead of inheriting the old transcript.
+   */
+  compactReset?: boolean
+  /** Cohub executor receiving a bounded initial handoff or incremental updates. */
+  syncSessionId?: string
 }
 
 export function needsTreeContext(
@@ -299,6 +306,42 @@ function buildRecentContext(nodes: TaskNode[], focusId: string): string {
   ].join('\n')
 }
 
+// Use the last successful turn's START, not completion: sibling results
+// produced during that turn were not in the snapshot it received. Nodes
+// persist this cursor across restarts without a second synchronization store.
+function handoffContext(
+  nodes: TaskNode[], focus: TaskNode, title: string, executor: string, fresh: boolean,
+): string | undefined {
+  let since = 0
+  if (!fresh) {
+    for (const n of nodes) {
+      if (n.id === focus.id || n.execDshSessionId !== executor || n.status !== 'done') continue
+      since = Math.max(since, Date.parse(n.startedAt ?? '') || 0)
+    }
+    if (!since) return undefined
+  }
+  const path = pathToNode(nodes, focus.id)
+  const ancestors = new Set(path.map((n) => n.id))
+  const changedAt = (n: TaskNode) => Date.parse(n.completedAt ?? n.updatedAt) || 0
+  const changes = nodes.filter((n) =>
+    n.id !== focus.id && n.status !== 'running' && n.status !== 'queued' &&
+    (!since || (n.execDshSessionId !== executor && changedAt(n) >= since)),
+  ).sort((a, b) => changedAt(b) - changedAt(a))
+  // Reserve space for the immediate lineage and fresh sibling results, even
+  // on deep trees. IDs let the agent retrieve full output on demand.
+  const nearest = changes.filter((n) => ancestors.has(n.id)).slice(0, 4)
+  const selected = [...new Set([...nearest, ...changes])].slice(0, 8)
+  const position = path.slice(-5).map((n) => `${n.id === focus.id ? '◆ ' : ''}${nodeLabel(n)} (${n.id})`)
+  return [
+    `Tree: "${title}"`,
+    `Node position: ${path.length > 5 ? '… → ' : ''}${position.join(' → ')}`,
+    since ? 'Changes since your last task (other branches):' : 'Compact handoff (ancestors and recent results):',
+    ...selected.map((n) => `- ${n.id}: ${describeNode(n)}`),
+    ...(selected.length ? [] : ['- None.']),
+    ...(changes.length > selected.length ? [`More nodes on the live tree board: ${changes.length - selected.length}.`] : []),
+  ].join('\n')
+}
+
 function buildPoolReuseNotice(): string {
   return [
     '[Reused parallel session]',
@@ -383,11 +426,14 @@ export function buildNodePrompt(
   const reusedSession = options.reusedSession !== false
   const revised = (node.inputRevision ?? 0) > 0
   const referencesBlock = buildReferencesBlock(node)
+  const handoff = options.syncSessionId
+    ? handoffContext(sessionNodes, node, session.title, options.syncSessionId, Boolean(options.compactReset))
+    : undefined
   // A seeded fork session (and the main session) already carries earlier
   // conversation turns. Only inject the full tree context when this session
   // has never seen it, or when the run resumes / the user revised the input /
   // the session is borrowed from the fork pool for another branch.
-  if (seeded && !poolReused && !resuming && !revised && kindOf(node) !== 'note') {
+  if (!handoff && seeded && !poolReused && !resuming && !revised && kindOf(node) !== 'note') {
     const notes: string[] = []
     if (options.boardPath) {
       notes.push(
@@ -405,20 +451,31 @@ export function buildNodePrompt(
     if (referencesBlock) parts.push(referencesBlock)
     return parts.join('\n\n')
   }
-  if (!resuming && !forked && !poolReused && !revised && !needsTreeContext(node, sessionNodes)) {
+  if (!handoff && !resuming && !forked && !poolReused && !revised && !needsTreeContext(node, sessionNodes)) {
     const parts = [node.prompt, SEARCH_TIMEBOX_NOTE]
     if (referencesBlock) parts.push(referencesBlock)
     return parts.join('\n\n')
   }
-  const context = buildSessionTreeContext(sessionNodes, node.id, session.title)
+  const context = handoff ?? buildSessionTreeContext(sessionNodes, node.id, session.title)
   const blocks: string[] = []
-  if (resuming) {
-    blocks.push(buildResumeBlock(node, reusedSession))
+  if (resuming) blocks.push(buildResumeBlock(node, reusedSession))
+  if (handoff) {
+    if (options.activeNodes?.length) {
+      blocks.push(buildActiveTasks(options.activeNodes),
+        'Check for conflicts before acting. Do not make overlapping changes; explain what should wait.')
+    }
+    if (poolReused) blocks.push(buildPoolReuseNotice())
+  } else if (resuming) {
     if (forked || poolReused) blocks.push(buildActiveTasks(options.activeNodes ?? []))
     if (poolReused) blocks.push(buildPoolReuseNotice())
   } else if (parallelDispatch) {
     blocks.push(buildParallelNotice(options.activeNodes ?? []))
     if (poolReused) blocks.push(buildPoolReuseNotice())
+  }
+  if (options.compactReset) {
+    blocks.push(
+      'Fresh compact session: the earlier raw conversation history was intentionally not inherited due to model routing or context limits. Use the handoff and live board below; read full node results on demand when needed.',
+    )
   }
   blocks.push(context)
   if (options.boardPath) {
@@ -436,7 +493,7 @@ export function buildNodePrompt(
   blocks.push(
     'Runtime note: do not run pm2 restart/reload or stop the Magic Hand server from inside a task — it terminates your own DSH session and any parallel tasks. If backend code needs a restart to take effect, finish the task and report that a restart is pending.',
   )
-  if (parallelDispatch) {
+  if (parallelDispatch && !handoff) {
     const recent = buildRecentContext(sessionNodes, node.id)
     if (recent) blocks.push(recent)
   }

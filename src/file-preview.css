@@ -6,7 +6,7 @@
   z-index: 99;
   display: grid;
   place-items: center;
-  padding: 24px 18px;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
 }
 
 .file-preview-layer.is-closing {
@@ -20,28 +20,53 @@
   background: var(--overlay-strong);
   backdrop-filter: blur(2px);
   cursor: default;
+  transition: opacity 0.18s var(--archive-ease);
+}
+
+.file-preview-layer.is-closing .file-preview-catcher {
+  opacity: 0;
 }
 
 .file-preview-card {
   position: relative;
   display: flex;
   flex-direction: column;
-  width: min(920px, 100%);
-  height: min(720px, calc(100vh - 48px));
-  max-height: calc(100vh - 48px);
+  width: 80%;
+  height: 80%;
+  min-width: 0;
+  min-height: 0;
   overflow: hidden;
   border: 1px solid rgb(var(--ink-rgb) / 0.1);
   border-radius: calc(18px * min(var(--ui-scale, 1), 1.35));
   background: var(--surface-2);
   box-shadow: 0 34px 90px -38px rgba(0, 0, 0, 0.55);
   outline: none;
-  animation: rename-card-in 0.2s var(--archive-ease, ease) both;
+  transition:
+    width 0.44s var(--archive-ease), height 0.44s var(--archive-ease),
+    border-radius 0.44s var(--archive-ease),
+    opacity 0.36s var(--archive-ease), transform 0.36s var(--archive-ease);
+}
+
+@starting-style {
+  .file-preview-catcher { opacity: 0; }
+  .file-preview-card { opacity: 0; transform: translateY(12px) scale(0.975); }
+}
+
+.file-preview-card.is-fullscreen {
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  border-color: transparent;
 }
 
 .file-preview-layer.is-closing .file-preview-card {
   opacity: 0;
   transform: translateY(6px) scale(0.99);
-  transition: opacity 0.16s ease, transform 0.16s ease;
+  transition-duration: 0.44s, 0.44s, 0.44s, 0.18s, 0.18s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .file-preview-card, .file-preview-catcher { transition: none; }
 }
 
 .file-preview-card__head {
@@ -222,13 +247,15 @@
 }
 
 @media (max-width: 900px) {
-  .file-preview-layer {
-    padding: 12px;
+  .file-preview-card {
+    width: calc(100% - 24px);
+    height: calc(100% - 24px);
   }
 
-  .file-preview-card {
-    height: calc(100vh - 24px);
-    max-height: calc(100vh - 24px);
+  .file-preview-card__actions {
+    margin-left: auto;
+    flex-wrap: wrap;
+    max-width: 100%;
   }
 
   .file-preview-card__head {

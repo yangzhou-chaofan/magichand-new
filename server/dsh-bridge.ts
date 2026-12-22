@@ -1,7 +1,13 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import readline from 'node:readline'
-import type { ApprovalRequest, ExternalChatSummary } from '../shared/types'
+import type { ApprovalRequest, ExternalChatSummary, ExternalModelSummary, TurnCost } from '../shared/types'
+
+export interface HistoricalTurnCost extends TurnCost {
+  prompt: string
+  startedAt: string
+  completedAt: string
+}
 
 export type DshNotificationHandler = (method: string, params: Record<string, any>) => void
 export type DshApprovalHandler = (approval: ApprovalRequest) => void
@@ -122,6 +128,17 @@ export class DshBridge {
   /** The Cohub bridge supports chat listing and importing existing chats. */
   get supportsChatImport(): boolean {
     return this.serverName === 'cohub-bridge'
+  }
+
+  /** The Cohub bridge supports choosing a model for future prompts. */
+  get supportsModelSelection(): boolean {
+    return this.serverName === 'cohub-bridge'
+  }
+
+  async listExternalModels(): Promise<ExternalModelSummary[]> {
+    if (!this.supportsModelSelection) return []
+    const result = await this.request<{ models?: ExternalModelSummary[] }>('model/list', {}, 60_000)
+    return Array.isArray(result?.models) ? result.models : []
   }
 
   async listExternalChats(): Promise<ExternalChatSummary[]> {
@@ -250,23 +267,27 @@ export class DshBridge {
   async prompt(
     sessionId: string,
     prompt: string,
-    options: { forkFromSessionId?: string } = {},
+    options: { forkFromSessionId?: string; model?: string; provider?: string } = {},
   ): Promise<{ messageId: string }> {
     const result = await this.request<{ messageId: string }>('session/prompt', {
       sessionId,
       contentBlocks: [{ type: 'text', text: prompt }],
-      // Only the Cohub bridge understands this hint; the real DSH SDK does not
-      // receive unknown params. It lets a newly forked Cohub chat inherit the
-      // parent chat's conversation through a native session fork.
-      ...(this.serverName === 'cohub-bridge' && options.forkFromSessionId
-        ? { forkFromSessionId: options.forkFromSessionId }
+      // Only the Cohub bridge understands these hints; the real DSH SDK does
+      // not receive unknown params.
+      ...(this.serverName === 'cohub-bridge'
+        ? {
+            ...(options.forkFromSessionId ? { forkFromSessionId: options.forkFromSessionId } : {}),
+            ...(options.model ? { model: options.model } : {}),
+            ...(options.provider ? { provider: options.provider } : {}),
+          }
         : {}),
     })
     return result
   }
 
-  async resume(sessionId: string): Promise<void> {
-    await this.request('session/resume', { sessionId }, 45_000)
+  async resume(sessionId: string): Promise<HistoricalTurnCost[]> {
+    const result = await this.request<{ costs?: HistoricalTurnCost[] }>('session/resume', { sessionId }, 45_000)
+    return this.serverName === 'cohub-bridge' && Array.isArray(result?.costs) ? result.costs : []
   }
 
   decideApproval(id: string, decision: 'allowed-once' | 'rejected' | 'cancelled'): boolean {

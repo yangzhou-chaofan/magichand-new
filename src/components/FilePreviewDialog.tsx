@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { fileRawUrl, resolveFileLink } from '../lib/file-links'
 import { useModalDismiss } from '../hooks/useModalDismiss'
-import { CloseIcon } from './Icons'
+import { CloseIcon, CollapseIcon, ExpandIcon } from './Icons'
 import { CsvTable } from './CsvTable'
 import { Markdown } from './Markdown'
 import '../file-preview.css'
@@ -55,6 +55,7 @@ async function readError(response: Response): Promise<string> {
 }
 
 export function FilePreviewDialog({ path, onClose }: FilePreviewDialogProps) {
+  const [fullscreen, setFullscreen] = useState(false)
   const [currentPath, setCurrentPath] = useState(path)
   const [data, setData] = useState<FilePreviewData | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -114,7 +115,8 @@ export function FilePreviewDialog({ path, onClose }: FilePreviewDialogProps) {
       if (event.key === 'Escape') {
         event.preventDefault()
         event.stopImmediatePropagation()
-        requestClose()
+        if (fullscreen) setFullscreen(false)
+        else requestClose()
         return
       }
       if (event.key !== 'Tab') return
@@ -137,7 +139,7 @@ export function FilePreviewDialog({ path, onClose }: FilePreviewDialogProps) {
     }
     window.addEventListener('keydown', onKeyDown, true)
     return () => window.removeEventListener('keydown', onKeyDown, true)
-  }, [requestClose])
+  }, [fullscreen, requestClose])
 
   const title = data?.name ?? fileNameFromPath(currentPath)
   const rawHref = data?.rawUrl ?? fileRawUrl(currentPath)
@@ -157,7 +159,7 @@ export function FilePreviewDialog({ path, onClose }: FilePreviewDialogProps) {
       />
       <div
         ref={cardRef}
-        className="file-preview-card"
+        className={`file-preview-card${fullscreen ? ' is-fullscreen' : ''}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby="file-preview-title"
@@ -187,6 +189,15 @@ export function FilePreviewDialog({ path, onClose }: FilePreviewDialogProps) {
             <a className="file-preview-action" href={downloadHref} download>
               Download
             </a>
+            <button
+              type="button"
+              className="icon-button"
+              onClick={() => setFullscreen(value => !value)}
+              aria-label={fullscreen ? 'Exit fullscreen preview' : 'Fullscreen preview'}
+              title={fullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+            >
+              {fullscreen ? <CollapseIcon size={16} /> : <ExpandIcon size={16} />}
+            </button>
             <button
               type="button"
               className="icon-button"

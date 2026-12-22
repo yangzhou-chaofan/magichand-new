@@ -31,7 +31,8 @@
   transform: translateY(3px) scale(0.92);
 }
 
-.task-anchor .task-card__fold.is-folded {
+.task-anchor .task-card__fold.is-folded,
+.task-anchor .task-card__fold.is-pinned {
   opacity: 0.94;
   pointer-events: auto;
   transform: none;

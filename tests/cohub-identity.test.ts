@@ -63,6 +63,7 @@ describe('cohub identity', () => {
         cohubId: 'chat-fork',
         title: 'Follow-up',
         lastTurnAt: '2026-01-01T01:00:00.000Z',
+        contextTokens: 612345.4,
         forkedFrom: { sessionId: 'session-main', cohubId: 'chat-main', turnId: 'turn-1' },
       },
     })
@@ -77,7 +78,19 @@ describe('cohub identity', () => {
     expect(identity.forkCount).toBe(1)
     expect(identity.chats['session-legacy']).toEqual({ cohubId: 'chat-legacy' })
     expect(identity.chats['session-fork'].forkedFrom?.turnId).toBe('turn-1')
+    expect(identity.chats['session-fork'].contextTokens).toBe(612345)
     expect(identity.updatedAt).toBeTruthy()
+  })
+
+  it('passes only valid model and first-request cache metrics through the identity API', () => {
+    const request = { input: 42, cacheRead: 123, cacheWrite: 0, firstTokenMs: 314, model: 'm', provider: 'p' }
+    const dir = makeStoreDir({
+      a: { cohubId: 'a', lastProvider: ' p ', lastModel: ' m ', firstRequest: request },
+      b: { cohubId: 'b', lastModel: 42, firstRequest: { ...request, input: -1 } },
+    })
+    const { chats } = readCohubIdentity(dir)
+    expect(chats.a).toMatchObject({ lastModel: 'm', lastProvider: 'p', firstRequest: request })
+    expect(chats.b).toEqual({ cohubId: 'b' })
   })
 
   it('reports demo and empty-map states without throwing', () => {

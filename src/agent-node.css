@@ -104,8 +104,8 @@
 }
 
 .task-summary__printed-text {
-  display: -webkit-box;
   min-width: 0;
+  max-height: 100%;
   overflow: hidden;
   color: var(--printed-note-ink);
   font-size: calc((10.5px) * var(--ui-font-scale, 1));
@@ -113,6 +113,4 @@
   font-weight: 500;
   letter-spacing: 0;
   overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
 }

@@ -131,6 +131,39 @@ describe('gantt node selection and spans', () => {
   })
 })
 
+describe('selected Gantt window', () => {
+  const startMs = Date.parse(localIso(10, 0))
+  const endMs = startMs + 600000
+  const range = { startMs, endMs }
+  const task = (a: number, b: number) => node({
+    createdAt: localIso(10, a), startedAt: localIso(10, a), completedAt: localIso(10, b),
+  })
+
+  it('clips both sides and preserves the original run times', () => {
+    const chart = buildGanttChart([task(-5, 5), task(8, 15)], endMs + 1, range)
+    expect(chart.rows[0]).toMatchObject({ startMs: startMs - 300000, leftPct: 0, widthPct: 50 })
+    expect(chart.rows[1]).toMatchObject({ leftPct: 80, widthPct: 20 })
+    expect(chart.ticks.at(-1)?.atMs).toBe(endMs)
+    expect(chart.nowPct).toBeNull()
+  })
+
+  it('includes instants at the start but excludes touching intervals and the end', () => {
+    const chart = buildGanttChart([task(-1, 0), task(0, 0), task(10, 11)], endMs, range)
+    expect(chart.rows).toHaveLength(1)
+    expect(chart.rows[0].startMs).toBe(startMs)
+    expect(buildGanttChart([], endMs, range)).toMatchObject({ ...range, rows: [] })
+  })
+
+  it('keeps waiting and live work that began before the selection', () => {
+    const wait = { ...task(12, 14), createdAt: localIso(9, 55) }
+    const live = node({ status: 'running', startedAt: localIso(9, 57), completedAt: null })
+    const chart = buildGanttChart([wait, live], startMs + 300000, range)
+    expect(chart.rows[0]).toMatchObject({ waitWidthPct: 100, widthPct: 0 })
+    expect(chart.rows[1].widthPct).toBe(50)
+    expect(chart.nowPct).toBe(50)
+  })
+})
+
 describe('gantt chart geometry', () => {
   it('returns a usable empty chart when there are no tasks', () => {
     const now = Date.parse(localIso(12, 0))

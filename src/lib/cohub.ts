@@ -11,6 +11,7 @@ export interface CohubChatEntry {
   turnId?: string
   title?: string
   lastTurnAt?: string
+  contextTokens?: number
   forkedFrom?: CohubForkSource
 }
 
@@ -148,4 +149,3 @@ export {
   normalizeCohubChatRef as parseCohubChatRef,
   parseCohubChatLink,
 } from '../../shared/cohub-link'
-

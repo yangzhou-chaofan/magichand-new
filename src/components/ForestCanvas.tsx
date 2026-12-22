@@ -145,6 +145,7 @@ interface ForestCanvasProps {
   onSelectSession: (sessionId: string | null) => void
   onOpenTask: (node: TaskNode, rect: DOMRect) => void
   onInspectTask?: (node: TaskNode, rect: DOMRect) => void
+  onFocusSubtree: (node: TaskNode) => void
   onCreateChild: (parent: TaskNode, content: string, mode: NodeCreateMode) => Promise<boolean>
   foldedIds: Set<string>
   onToggleFold: (nodeId: string) => void
@@ -317,6 +318,7 @@ export function ForestCanvas({
   onSelectSession,
   onOpenTask,
   onInspectTask,
+  onFocusSubtree,
   onCreateChild,
   foldedIds,
   onToggleFold,
@@ -702,15 +704,14 @@ export function ForestCanvas({
     preventScroll: true,
   })
 
-  const initialHasNodes =
-    selectedSessionId !== null &&
-    (nodesBySession.get(selectedSessionId)?.length ?? 0) > 0
+  // Track the selected tree even while empty. The render guard below mounts
+  // BloomLayer when its first node arrives, without another tree switch.
   const [layers, setLayers] = useState<Layer[]>(() =>
-    initialHasNodes
+    selectedSessionId !== null
       ? [
           {
             key: 0,
-            sessionId: selectedSessionId as string,
+            sessionId: selectedSessionId,
             exiting: false,
             exitAt: 0,
             skipEntrance: false,
@@ -745,7 +746,6 @@ export function ForestCanvas({
             layer.exiting ? layer : { ...layer, exiting: true, exitAt: now },
           )
       if (!selectedSessionId) return exited
-      if ((nodesBySession.get(selectedSessionId)?.length ?? 0) === 0) return exited
       return [
         ...exited,
         {
@@ -1272,6 +1272,8 @@ export function ForestCanvas({
                     scale={scale}
                     onOpen={onOpenTask}
                     onInspect={onInspectTask}
+                    onFocusSubtree={onFocusSubtree}
+                    focusRootId={filter.focusRootId ?? null}
                     onCreateChild={onCreateChild}
                   />
                 )
@@ -1303,6 +1305,7 @@ export function ForestCanvas({
                       filterNow={effectiveFilterNow}
                       onOpen={onOpenTask}
                       onInspect={onInspectTask}
+                      onFocusSubtree={onFocusSubtree}
                       onCreateChild={onCreateChild}
                       foldedIds={filterActive ? EMPTY_FOLDED_IDS : foldedIds}
                       foldsEnabled={!filterActive}

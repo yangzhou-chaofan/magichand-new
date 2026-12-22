@@ -1,0 +1,47 @@
+.fast-model {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  color: rgb(var(--ink-rgb) / 0.48);
+  font-size: calc(9px * var(--ui-font-scale, 1));
+  font-weight: 600;
+  letter-spacing: 0;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.task-summary__ordinal .fast-model {
+  margin-left: 4px;
+}
+
+.fast-model__badge {
+  display: inline-grid;
+  place-items: center;
+  width: calc(13px * var(--ui-font-scale, 1));
+  aspect-ratio: 1;
+  border-radius: 3px;
+  background: rgb(var(--ink-rgb) / 0.09);
+  color: rgb(var(--ink-rgb) / 0.62);
+}
+
+.fast-model__id {
+  margin-left: 5px;
+  text-transform: none;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+/* Wrap the status group as a unit rather than clipping the model or status. */
+.task-summary__head:has(.fast-model) {
+  flex-wrap: wrap;
+  gap: 3px 4px;
+}
+
+.task-summary__head:has(.fast-model) .task-summary__meta {
+  max-width: 100%;
+}
+
+.task-summary__head:has(.fast-model) .task-summary__status-progress {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

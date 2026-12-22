@@ -594,14 +594,12 @@ export function layoutBloomNodes(
         ...slot,
       }
     }
-    // Printed bullet notes can be numerous, so they take compact plates in
-    // the same bloom slot while keeping the slot centre and link anchors.
+    // Notes stay narrow, but inherit the full slot height and Runtime settings.
     return {
       id: node.id,
       parentId: node.parentId,
       ...slot,
       w: Math.max(118, Math.round(slot.w * 0.64)),
-      h: Math.max(54, Math.round(slot.h * 0.58)),
     }
   })
   const byId = new Map(placements.map((placement) => [placement.id, placement]))

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { TaskNode } from '../shared/types'
 import {
+  KIND_PRESETS,
+  toggleKindPreset,
   EMPTY_NODE_FILTER,
   LEGACY_FLOW_FILTER_STORAGE_KEY,
   NODE_FILTERS_BY_PROJECT_STORAGE_KEY,
@@ -68,9 +70,18 @@ const nodes = [
 ]
 
 describe('node filter system', () => {
+  it('hides results or all non-todos without resetting status and time', () => {
+    const base: NodeFilterState = { kinds: [], statuses: ['done'], timeRange: '7d' }
+    const hidden = toggleKindPreset(base, KIND_PRESETS[0].kinds)
+    const options = { now: Date.parse('2026-01-02T00:00:00Z'), timeZone: 'UTC' }
+    const shown = (filter: NodeFilterState) => filterNodes(nodes, filter, options).map(item => item.id)
+    expect(shown(hidden)).toEqual(['read-done', 'unread', 'note', 'thought'])
+    expect(shown(toggleKindPreset(hidden, KIND_PRESETS[1].kinds))).toEqual(['read-done', 'unread'])
+    expect(toggleKindPreset(parseNodeFilter(serializeNodeFilter(hidden)), KIND_PRESETS[0].kinds)).toEqual(base)
+  })
   it('classifies artifact nodes as results and others by kind', () => {
     expect(nodeFilterKind(nodes[0])).toBe('task')
-    expect(nodeFilterKind(nodes[6])).toBe('note')
+    expect(nodeFilterKind(nodes[6])).toBe('human-note')
     expect(nodeFilterKind(nodes[7])).toBe('thought')
     expect(nodeFilterKind(nodes[8])).toBe('result')
   })
@@ -90,7 +101,7 @@ describe('node filter system', () => {
   })
 
   it('filters by node type and combines type with status using AND', () => {
-    const notes = filterNodes(nodes, { statuses: [], kinds: ['note', 'thought'], timeRange: 'all' })
+    const notes = filterNodes(nodes, { statuses: [], kinds: ['human-note', 'thought'], timeRange: 'all' })
     expect(notes.map((item) => item.id)).toEqual(['note', 'thought'])
 
     const unreadResults = filterNodes(nodes, { statuses: ['new'], kinds: ['result'], timeRange: 'all' })
@@ -136,6 +147,28 @@ describe('node filter system', () => {
     expect(leavesFilterAfterRead(unread, EMPTY_NODE_FILTER)).toBe(false)
   })
 
+  it('selects and remembers note authors separately, including legacy notes', () => {
+    const items = [nodes[6], node('human', { kind: 'note', author: 'human' }),
+      node('bot', { kind: 'note', author: 'agent' }), node('idea', { kind: 'thought', author: 'agent' })]
+    const shown = (filter: NodeFilterState) => filterNodes(items, filter).map(item => item.id)
+    const human = toggleNodeFilterKind(EMPTY_NODE_FILTER, 'human-note')
+    const agent = toggleNodeFilterKind(EMPTY_NODE_FILTER, 'agent-note')
+    expect(shown(human)).toEqual(['note', 'human'])
+    expect(shown(agent)).toEqual(['bot'])
+    expect(countNodeFilters(items).kinds).toMatchObject({ 'human-note': 2, 'agent-note': 1 })
+    expect(shown(parseNodeFilter('{"kinds":["note"]}'))).toEqual(['note', 'human', 'bot'])
+    const hidden = toggleKindPreset(EMPTY_NODE_FILTER, KIND_PRESETS[0].kinds)
+    expect(shown(hidden)).toEqual(['note', 'human', 'idea'])
+    for (const kinds of [['task', 'note', 'thought'], ['task', 'human-note', 'agent-note', 'thought']]) {
+      expect(parseNodeFilter(JSON.stringify({ kinds }))).toEqual(hidden)
+    }
+    const custom = toggleNodeFilterKind(hidden, 'agent-note')
+    expect(parseNodeFilter(serializeNodeFilter(custom))).toEqual(custom)
+    expect(shown(toggleKindPreset(EMPTY_NODE_FILTER, KIND_PRESETS[1].kinds))).toEqual([])
+    const projects = { human, agent }
+    expect(parseNodeFiltersByProject(serializeNodeFiltersByProject(projects))).toEqual(projects)
+  })
+
   it('counts each status and kind independently', () => {
     const counts = countNodeFilters(nodes)
     expect(counts.statuses).toEqual({
@@ -145,7 +178,7 @@ describe('node filter system', () => {
       failed: 1,
       stopped: 1,
     })
-    expect(counts.kinds).toEqual({ task: 6, note: 1, thought: 1, result: 1 })
+    expect(counts.kinds).toEqual({ task: 6, 'human-note': 1, 'agent-note': 0, thought: 1, result: 1 })
   })
 
   it('toggles rules in a stable order and updates the rule count', () => {
@@ -179,7 +212,7 @@ describe('node filter system', () => {
           timeRange: 'all',
         }),
       ),
-    ).toEqual({ statuses: ['active', 'stopped'], kinds: ['note', 'thought'], timeRange: 'all' })
+    ).toEqual({ statuses: ['active', 'stopped'], kinds: ['human-note', 'agent-note', 'thought'], timeRange: 'all' })
     expect(parseNodeFilter('not-json')).toEqual(EMPTY_NODE_FILTER)
   })
 
@@ -204,7 +237,7 @@ describe('node filter system', () => {
   it('keeps filter settings separate per project and for the forest index', () => {
     let byProject: NodeFilterByProject = {}
     const active: NodeFilterState = { statuses: ['active', 'new'], kinds: [], timeRange: 'all' }
-    const failedNotes: NodeFilterState = { statuses: ['failed'], kinds: ['note'], timeRange: 'all' }
+    const failedNotes: NodeFilterState = { statuses: ['failed'], kinds: ['human-note'], timeRange: 'all' }
 
     byProject = setNodeFilterForProject(byProject, 'session_a', active)
     byProject = setNodeFilterForProject(byProject, 'session_b', failedNotes)

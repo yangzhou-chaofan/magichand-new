@@ -100,7 +100,7 @@ describe('gantt node selection', () => {
       selectGanttNodes([freshDone, readDone, note], {
         selectedSessionId: 'session_1',
         scope: 'tree',
-        filter: { statuses: [], kinds: ['note'], timeRange: 'all' },
+        filter: { statuses: [], kinds: ['human-note'], timeRange: 'all' },
       }).map((item) => item.id),
     ).toEqual([note.id])
   })

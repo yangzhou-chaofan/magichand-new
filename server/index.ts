@@ -10,7 +10,10 @@ import type {
   CreateTaskResponse,
   DeleteNodeResponse,
   ExternalChatList,
+  ExternalModelSummary,
   ImportSessionResponse,
+  ModelSelectionResponse,
+  ModelSettingsResponse,
   NodeCreateMode,
   RuntimeInfo,
   SessionRecord,
@@ -22,7 +25,7 @@ import type {
 } from '../shared/types'
 import { clip } from '../shared/title'
 import { AccessGate, parsePublicOrigins } from './access'
-import { DshBridge } from './dsh-bridge'
+import { DshBridge, type HistoricalTurnCost } from './dsh-bridge'
 import { PasswordService } from './password'
 import { DemoRuntime } from './demo-runtime'
 import { seedDemoForest } from './demo-seed'
@@ -38,6 +41,12 @@ import {
 import { parseMapResult } from './map-protocol'
 import { readCohubIdentity } from './cohub-identity'
 import { normalizeCohubChatRef } from './cohub-import'
+import {
+  MODEL_PRESETS,
+  readModelPreference,
+  resolveModelChoice,
+  writeModelPreference,
+} from './model-settings'
 import { MAX_REFERENCE_BYTES, referencesDir, sanitizeReferences, saveReference } from './references'
 import { SseBroadcaster } from './sse-broadcast'
 import { defaultContextHelper, readContextCommand } from './context-command'
@@ -85,6 +94,23 @@ const MAX_FORK_SESSIONS = (() => {
   const raw = Number.parseInt(process.env.MAGICHAND_MAX_FORK_SESSIONS ?? '3', 10)
   return Number.isFinite(raw) && raw >= 0 ? raw : 3
 })()
+// Keep each executor chat small enough that prompt-cache misses stay cheap.
+// 0 / invalid disables a limit. Over-budget chats are replaced by a fresh
+// compact session (not a native fork of the huge transcript).
+const MAX_SESSION_CONTEXT_TOKENS = (() => {
+  const raw = Number.parseInt(process.env.MAGICHAND_MAX_SESSION_CONTEXT_TOKENS ?? '120000', 10)
+  return Number.isFinite(raw) && raw > 0 ? raw : Number.POSITIVE_INFINITY
+})()
+// A large chat that has been idle beyond the provider cache window costs a
+// full cache miss/upload on its next turn; rotate it proactively.
+const SESSION_COLD_IDLE_MS = (() => {
+  const raw = Number.parseInt(process.env.MAGICHAND_SESSION_COLD_IDLE_MS ?? '3600000', 10)
+  return Number.isFinite(raw) && raw > 0 ? raw : Number.POSITIVE_INFINITY
+})()
+const SESSION_COLD_MIN_TOKENS = (() => {
+  const raw = Number.parseInt(process.env.MAGICHAND_SESSION_COLD_MIN_TOKENS ?? '40000', 10)
+  return Number.isFinite(raw) && raw > 0 ? raw : 40000
+})()
 
 let accessGate: AccessGate
 let store: ForestStore
@@ -97,10 +123,9 @@ const activeByDshSession = new Map<string, string>()
 /**
  * DSH sessions whose task was stopped locally while the SDK turn was still in
  * flight. The SDK profile cannot abort a single turn, so these sessions stay
- * marked busy (resuming forks a fresh inherited session) and all late events
- * are ignored until the old turn ends or the agent becomes idle.
+ * marked busy. Retain ownership solely to attribute a late cost, never output.
  */
-const detachedDshSessions = new Set<string>()
+const detachedDshSessions = new Map<string, string>()
 const unavailableDshSessions = new Set<string>()
 const dispatchingNodes = new Set<string>()
 let queuePumpScheduled = false
@@ -202,9 +227,7 @@ function completeWithResult(node: TaskNode, raw: string, finishReason: string): 
     ...(parsed.outcome ? { outcome: parsed.outcome } : {}),
   })
   if (parsed.artifacts.length > 0) store.addArtifacts(node.id, parsed.artifacts)
-  if (parsed.notes && parsed.notes.length > 0) {
-    store.addPrintedNotes(node.id, parsed.notes)
-  }
+  if (parsed.notes?.length) store.addPrintedNotes(node.id, parsed.notes)
   if (parsed.expansions && parsed.expansions.length > 0) {
     store.applyTreeExpansions(parsed.expansions)
   }
@@ -310,8 +333,12 @@ function handleTurnEnd(sessionId: string, node: TaskNode, reason: any): void {
 
 function handleDshEvent(sessionId: string, event: any): void {
   const type = String(event?.type ?? '')
-  if (detachedDshSessions.has(sessionId)) {
-    if (type === 'turn/end') detachedDshSessions.delete(sessionId)
+  const detachedId = detachedDshSessions.get(sessionId)
+  if (detachedId) {
+    if (type === 'turn/end') {
+      detachedDshSessions.delete(sessionId)
+      store.recordTurnCost(detachedId, event.data?.cost)
+    }
     return
   }
   const node = activeNode(sessionId)
@@ -380,8 +407,8 @@ function handleDshEvent(sessionId: string, event: any): void {
       break
     }
     case 'turn/end': {
-      const current = store.nodeById(node.id) ?? node
-      handleTurnEnd(sessionId, current, data?.reason)
+      store.recordTurnCost(node.id, data.cost)
+      handleTurnEnd(sessionId, node, data?.reason)
       break
     }
     case 'session/title': {
@@ -468,13 +495,30 @@ function dispatchLive(node: TaskNode, session: SessionRecord): void {
   }
   const resuming = node.resumeRequested === true
   const sessionNodes = store.sessionsFor(session.id)
+  const identity = readCohubIdentity(STORE_DIR, { mode: store.state.runtime.mode })
+  const sessionContext = Object.fromEntries(
+    Object.entries(identity.chats).map(([dshSessionId, entry]) => [
+      dshSessionId,
+      {
+        tokens: entry.contextTokens ?? 0,
+        lastModel: entry.lastModel,
+        lastProvider: entry.lastProvider,
+        ...(entry.lastTurnAt ? { lastUsedAt: entry.lastTurnAt } : {}),
+      },
+    ]),
+  )
   const plan = planExecution({
     node,
     session,
     sessionNodes,
-    busyDshSessionIds: new Set([...activeByDshSession.keys(), ...detachedDshSessions]),
+    busyDshSessionIds: new Set([...activeByDshSession.keys(), ...detachedDshSessions.keys()]),
     unavailableDshSessionIds: unavailableDshSessions,
     maxForkSessions: MAX_FORK_SESSIONS,
+    target: bridge.supportsModelSelection ? store.state.runtime : undefined,
+    sessionContext,
+    maxContextTokens: MAX_SESSION_CONTEXT_TOKENS,
+    coldSessionIdleMs: SESSION_COLD_IDLE_MS,
+    coldSessionMinTokens: SESSION_COLD_MIN_TOKENS,
   })
   if (plan.queued) {
     // Every parallel slot in this tree is busy. Leave the node queued; a
@@ -483,16 +527,17 @@ function dispatchLive(node: TaskNode, session: SessionRecord): void {
     dispatchingNodes.delete(node.id)
     return
   }
+  // Snapshot only once a slot is available, not at queue time or on a later UI read.
+  const { model, provider } = store.state.runtime
   const updated = store.updateNode(node.id, {
     execDshSessionId: plan.dshSessionId,
+    execModel: bridge.supportsModelSelection ? model : undefined,
     forked: plan.forked,
   })
   const reusedInterruptedSession =
     resuming && Boolean(node.execDshSessionId) && plan.dshSessionId === node.execDshSessionId
-  // A fork session that already executed an earlier node carries the tree
-  // context in its own conversation; only a brand-new fork or a pooled reuse
-  // from another branch needs the full outline, parallel notice and recent
-  // results injection.
+  // Native DSH keeps its existing seeded-fork protocol; Cohub can also
+  // deliver a bounded handoff on returns to either a fork or the main chat.
   const seededForkSession =
     plan.forked &&
     !plan.poolReused &&
@@ -512,16 +557,21 @@ function dispatchLive(node: TaskNode, session: SessionRecord): void {
     reusedSession: resuming ? reusedInterruptedSession : undefined,
     boardPath: boardPathFor(STORE_DIR, session.id),
     contextCommand: readContextCommand(STORE_DIR, CONTEXT_HELPER),
+    compactReset: plan.compactReset,
+    syncSessionId: bridge.supportsModelSelection ? plan.dshSessionId : undefined,
   })
   const existingSession =
     plan.dshSessionId === session.dshSessionId ||
     sessionNodes.some(
       (item) => item.id !== node.id && item.execDshSessionId === plan.dshSessionId,
     )
-  const forkFromSessionId = existingSession ? undefined : plan.preferredDshSessionId
+  // A compact reset opens a fresh chat on purpose; do not copy the oversized
+  // transcript through a native turn fork.
+  const forkFromSessionId =
+    plan.compactReset || existingSession ? undefined : plan.preferredDshSessionId
   markActiveNode(plan.dshSessionId, node.id)
   bridge
-    .prompt(plan.dshSessionId, prompt, { forkFromSessionId })
+    .prompt(plan.dshSessionId, prompt, { forkFromSessionId, model, provider })
     .then((receipt) => {
       // Stop may have detached this run while the prompt RPC was in flight.
       if (activeByDshSession.get(plan.dshSessionId) !== node.id) return
@@ -580,6 +630,29 @@ function runtimeInfoForDemo(error: string | null): RuntimeInfo {
   return runtimeBase('demo', 'Demo runtime', error)
 }
 
+const MODEL_CATALOG_TTL_MS = 60_000
+let modelCatalog: { at: number; models: ExternalModelSummary[] } | null = null
+
+function modelSelectionSupported(): boolean {
+  return Boolean(
+    store.state.runtime.mode === 'live' && bridge?.isReady && bridge.supportsModelSelection,
+  )
+}
+
+async function loadModelCatalog(force = false): Promise<ExternalModelSummary[]> {
+  if (!bridge?.isReady || !bridge.supportsModelSelection) return []
+  if (
+    !force &&
+    modelCatalog &&
+    Date.now() - modelCatalog.at < MODEL_CATALOG_TTL_MS
+  ) {
+    return modelCatalog.models
+  }
+  const models = await bridge.listExternalModels()
+  modelCatalog = { at: Date.now(), models }
+  return models
+}
+
 async function startLiveBridge(): Promise<DshBridge> {
   const candidate = new DshBridge({
     bin: process.env.MAGICHAND_DSH_BIN ?? 'dsh',
@@ -631,6 +704,12 @@ async function bootstrap(): Promise<void> {
   }
 
   store = new ForestStore(path.join(STORE_DIR, 'state.live.json'), runtimeBase('live', 'Local DSH'))
+  if (bridge.supportsModelSelection) {
+    const savedModel = readModelPreference(STORE_DIR)
+    if (savedModel) {
+      store.setRuntime({ provider: savedModel.provider, model: savedModel.model })
+    }
+  }
   writeTreeBoards(STORE_DIR, store.state.sessions, store.state.nodes, {
     helperPath: CONTEXT_HELPER,
   })
@@ -699,9 +778,11 @@ async function bootstrap(): Promise<void> {
   for (const node of store.state.nodes) {
     if (node.execDshSessionId) resumableDshSessions.add(node.execDshSessionId)
   }
+  const history = new Map<string, HistoricalTurnCost[]>()
   for (const dshSessionId of resumableDshSessions) {
     try {
-      await bridge.resume(dshSessionId)
+      const costs = await bridge.resume(dshSessionId)
+      if (costs.length) history.set(dshSessionId, costs)
     } catch (error) {
       unavailableDshSessions.add(dshSessionId)
       console.warn(
@@ -709,6 +790,8 @@ async function bootstrap(): Promise<void> {
       )
     }
   }
+  // Cost notifications wake the scheduler; wait until every session is classified.
+  for (const [id, costs] of history) store.restoreTurnCosts(id, costs)
   scheduleQueuePump()
 }
 
@@ -758,6 +841,89 @@ function createApp(): express.Express {
 
   app.get('/api/cohub', (_request, response) => {
     response.json(readCohubIdentity(STORE_DIR, { mode: store.state.runtime.mode }))
+  })
+
+  /** Cohub models available for the next turn, plus the two quick presets. */
+  app.get('/api/models', async (_request, response, next) => {
+    try {
+      const supported = modelSelectionSupported()
+      let models: ExternalModelSummary[] = []
+      if (supported) {
+        try {
+          models = await loadModelCatalog()
+        } catch (error) {
+          console.warn(`[magichand] could not list Cohub models: ${cleanError(error)}`)
+        }
+      }
+      if (supported && models.length === 0) {
+        models = MODEL_PRESETS.map((preset) => ({
+          id: preset.model,
+          provider: preset.provider,
+          name: preset.model,
+        }))
+      }
+      const reply: ModelSettingsResponse = {
+        supported,
+        provider: store.state.runtime.provider,
+        model: store.state.runtime.model,
+        presets: MODEL_PRESETS,
+        models,
+      }
+      response.json(reply)
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  /** Switch the model used by subsequent prompts (and remember it on restart). */
+  app.post('/api/models', async (request, response, next) => {
+    try {
+      if (store.state.runtime.mode !== 'live') {
+        throw new HttpError(409, 'Model selection needs live mode.')
+      }
+      if (!bridge?.isReady) {
+        throw new HttpError(503, 'The local DSH runtime is offline.')
+      }
+      if (!bridge.supportsModelSelection) {
+        throw new HttpError(409, 'The connected runtime does not support model selection.')
+      }
+      const body = (request.body ?? {}) as {
+        preset?: unknown
+        model?: unknown
+        provider?: unknown
+      }
+      const wantsPreset = typeof body.preset === 'string' && body.preset.trim().length > 0
+      let models: ExternalModelSummary[] = []
+      if (!wantsPreset) {
+        try {
+          models = await loadModelCatalog()
+        } catch (error) {
+          console.warn(`[magichand] could not list Cohub models: ${cleanError(error)}`)
+        }
+      }
+      const selection = resolveModelChoice(body, models)
+      if (!selection) {
+        throw new HttpError(
+          400,
+          wantsPreset ? 'Unknown model preset.' : 'Choose a model from the available list.',
+        )
+      }
+      writeModelPreference(STORE_DIR, selection)
+      if (
+        store.state.runtime.provider !== selection.provider ||
+        store.state.runtime.model !== selection.model
+      ) {
+        store.setRuntime({ provider: selection.provider, model: selection.model })
+      }
+      const reply: ModelSelectionResponse = {
+        provider: selection.provider,
+        model: selection.model,
+        state: store.state,
+      }
+      response.json(reply)
+    } catch (error) {
+      next(error)
+    }
   })
 
   /** Read one node's full context (result, prompt, todos, chat id) on demand. */
@@ -1090,7 +1256,7 @@ function createApp(): express.Express {
         for (const [dshSessionId, nodeId] of activeByDshSession) {
           if (nodeId === node.id) {
             activeByDshSession.delete(dshSessionId)
-            detachedDshSessions.add(dshSessionId)
+            detachedDshSessions.set(dshSessionId, node.id)
           }
         }
       }

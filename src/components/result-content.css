@@ -1,0 +1,28 @@
+.inline-output {
+  min-width: 0;
+  margin: 16px 0;
+}
+.inline-output h4 {
+  margin: 0 0 8px;
+  font-size: calc(14px * var(--ui-font-scale, 1));
+  overflow-wrap: anywhere;
+}
+.focus-info .inline-output .artifact-table__grid {
+  min-width: calc(var(--artifact-columns) * 124px);
+  border-radius: 6px;
+}
+.focus-info .inline-output .artifact-table__cell {
+  font-size: calc(13px * var(--ui-font-scale, 1));
+  padding: 8px 10px;
+  line-height: 1.5;
+}
+.inline-output .focus-link__url {
+  white-space: normal;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.inline-output small {
+  display: block;
+  margin-top: 4px;
+  color: rgb(var(--ink-rgb) / 0.6);
+}

@@ -218,6 +218,58 @@ describe('session tree context', () => {
     expect(taskContext).toContain('Main follow-up')
   })
 
+  it('syncs sibling changes since dispatch without replaying old outcomes or the full tree', () => {
+    const previous = node('previous', { execDshSessionId: 'daily', startedAt: '2026-01-01T01:00:00Z',
+      completedAt: '2026-01-01T01:10:00Z', outcome: 'Already seen' })
+    const sibling = node('sibling', { execDshSessionId: 'fast', completedAt: '2026-01-01T01:05:00Z',
+      outcome: 'Sibling landed during previous run' })
+    const stale = node('stale', { outcome: 'Do not replay this' })
+    const active = node('running', { status: 'running', prompt: 'Concurrent edits' })
+    const next = node('next', { parentId: sibling.id, status: 'queued' })
+    const prompt = buildNodePrompt(next, session, [stale, previous, sibling, active, next], {
+      syncSessionId: 'daily', poolReused: true, activeNodes: [active], boardPath: '/board', contextCommand: 'get <id>',
+    })
+    expect(prompt).toContain('Changes since your last task')
+    expect(prompt).toContain('Sibling landed during previous run')
+    expect(prompt).toContain('Concurrent edits')
+    expect(prompt).toContain('get <id>')
+    expect(prompt).toContain('/board')
+    expect(prompt).not.toMatch(/Tree outline|Do not replay this|Already seen/)
+  })
+
+  it('keeps deep-tree handoffs bounded and preserves attached files, focus and progress', () => {
+    const chain = Array.from({ length: 120 }, (_, i) => node(`step-${i}`, {
+      parentId: i ? `step-${i - 1}` : null, outcome: `result-${i}`,
+      completedAt: new Date(1700000000000 + i * 1000).toISOString(),
+    }))
+    const next = node('next', { parentId: 'step-119', status: 'queued', result: 'PARTIAL PROGRESS',
+      references: [{ id: 'r', name: 'data.csv', mime: 'text/csv', path: '/data.csv', size: 4, uploadedAt: session.createdAt }] })
+    const prompt = buildNodePrompt(next, session, [...chain, next], {
+      syncSessionId: 'new', compactReset: true, forked: true, resume: true, reusedSession: false,
+    })
+    expect(prompt).toContain('result-119')
+    expect(prompt).toContain('◆ next')
+    expect(prompt).toContain('PARTIAL PROGRESS')
+    expect(prompt).toContain('/data.csv')
+    expect(prompt).not.toContain('Tree outline')
+    expect(prompt).not.toContain('result-0')
+    expect(prompt.length).toBeLessThan(4000)
+  })
+
+  it('explains a compact reset when the scheduler drops an oversized chat', () => {
+    const target = node('compact_target', { kind: 'task', status: 'queued', prompt: 'Next task' })
+    const prompt = buildNodePrompt(target, session, [root, mainTask, target], {
+      forked: true,
+      compactReset: true,
+      activeNodes: [],
+      boardPath: '/workspace/.magichand/boards/sess_1.md',
+    })
+    expect(prompt).toContain('Fresh compact session')
+    expect(prompt).toContain('intentionally not inherited')
+    expect(prompt).toContain('Tree: "Mind map session"')
+    expect(prompt).toContain(SEARCH_TIMEBOX_NOTE)
+  })
+
   it('re-injects current tree context when an idle pool fork is reused for another branch', () => {
     const running = node('running', {
       kind: 'task',

@@ -14,6 +14,19 @@ export interface CohubChatEntry {
   turnId?: string
   title?: string
   lastTurnAt?: string
+  /** Latest prompt context size (uncached + cached input tokens) of this chat. */
+  contextTokens?: number
+  lastModel?: string
+  lastProvider?: string
+  /** Actual first request of the latest turn, not aggregated tool-loop usage. */
+  firstRequest?: {
+    model?: string
+    provider?: string
+    input: number
+    cacheRead: number
+    cacheWrite: number
+    firstTokenMs?: number
+  }
   forkedFrom?: CohubForkSource
 }
 
@@ -53,6 +66,18 @@ function normalizeForkSource(value: unknown): CohubForkSource | undefined {
   }
 }
 
+function firstRequest(value: unknown): CohubChatEntry['firstRequest'] {
+  if (!value || typeof value !== 'object') return undefined
+  const raw = value as Record<string, unknown>
+  const valid = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0
+  if (!valid(raw.input) || !valid(raw.cacheRead) || !valid(raw.cacheWrite)) return undefined
+  return {
+    model: nonEmptyString(raw.model), provider: nonEmptyString(raw.provider),
+    input: raw.input, cacheRead: raw.cacheRead, cacheWrite: raw.cacheWrite,
+    ...(valid(raw.firstTokenMs) ? { firstTokenMs: raw.firstTokenMs } : {}),
+  }
+}
+
 /** Accept both the legacy string map values and the current object entries. */
 export function normalizeChatEntry(value: unknown): CohubChatEntry | null {
   if (typeof value === 'string') {
@@ -64,11 +89,22 @@ export function normalizeChatEntry(value: unknown): CohubChatEntry | null {
   const cohubId = nonEmptyString(raw.cohubId)
   if (!cohubId) return null
   const forkedFrom = normalizeForkSource(raw.forkedFrom)
+  const request = firstRequest(raw.firstRequest)
+  const contextTokens =
+    typeof raw.contextTokens === 'number' &&
+    Number.isFinite(raw.contextTokens) &&
+    raw.contextTokens > 0
+      ? Math.round(raw.contextTokens)
+      : undefined
   return {
     cohubId,
     ...(nonEmptyString(raw.turnId) ? { turnId: nonEmptyString(raw.turnId) } : {}),
     ...(nonEmptyString(raw.title) ? { title: nonEmptyString(raw.title) } : {}),
     ...(nonEmptyString(raw.lastTurnAt) ? { lastTurnAt: nonEmptyString(raw.lastTurnAt) } : {}),
+    ...(contextTokens !== undefined ? { contextTokens } : {}),
+    ...(nonEmptyString(raw.lastModel) ? { lastModel: nonEmptyString(raw.lastModel) } : {}),
+    ...(nonEmptyString(raw.lastProvider) ? { lastProvider: nonEmptyString(raw.lastProvider) } : {}),
+    ...(request ? { firstRequest: request } : {}),
     ...(forkedFrom ? { forkedFrom } : {}),
   }
 }

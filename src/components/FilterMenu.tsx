@@ -1,5 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import {
+  KIND_PRESETS,
+  matchesKindPreset,
+  toggleKindPreset,
   NODE_FILTER_KIND_OPTIONS,
   NODE_FILTER_STATUS_OPTIONS,
   NODE_FILTER_TIME_OPTIONS,
@@ -190,7 +193,19 @@ export function FilterMenu({
           <section className="filter-menu__section" aria-label="Node type">
             <div className="filter-menu__section-head">
               <span className="filter-menu__section-label">Type</span>
-              <span className="filter-menu__section-hint">Any selected</span>
+              <div className="filter-menu__chips">
+                {KIND_PRESETS.map(({ label, kinds }) => {
+                  const selected = matchesKindPreset(filter, kinds)
+                  return (
+                    <button key={label} type="button" aria-pressed={selected}
+                      className={`filter-chip${selected ? ' is-selected' : ''}`}
+                      onClick={() => onChange(toggleKindPreset(filter, kinds))}>
+                      {selected && <CheckIcon size={10} />}
+                      {label}
+                    </button>
+                  )
+                })}
+              </div>
             </div>
             <div className="filter-menu__chips">
               {NODE_FILTER_KIND_OPTIONS.map((option) => {

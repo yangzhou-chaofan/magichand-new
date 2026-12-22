@@ -26,6 +26,7 @@ summary *,
  * events now target the summary text and bubble to the card button as before. */
 .task-summary,
 .mobile-task .task-summary {
+  cursor: text;
   pointer-events: auto;
   -webkit-user-select: text;
   user-select: text;
@@ -56,6 +57,15 @@ summary *,
 .mobile-task .task-summary * {
   -webkit-user-select: text;
   user-select: text;
+}
+
+.task-card__plate,
+.mobile-task__plate,
+.mobile-task__meta,
+.mobile-task__meta * {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
 }
 
 .node-archive .perspective-root-pill,

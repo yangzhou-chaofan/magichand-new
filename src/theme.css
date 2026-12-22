@@ -171,6 +171,13 @@
 
 /* --------------------------------------------------------------- night mode */
 
+/* Dialog surfaces are opaque in light mode. Focus uses a transparent
+   positioning shell; its visible .focus-info panel already uses --surface. */
+:root:not([data-theme='dark']) [role='dialog']:not(.focus-shell) {
+  --surface-2: var(--surface);
+  background-color: var(--surface);
+}
+
 :root[data-theme='dark'] {
   color-scheme: dark;
 

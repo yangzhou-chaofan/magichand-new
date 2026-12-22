@@ -17,6 +17,8 @@ import {
   workingElapsedMs,
 } from '../lib/timing'
 import { ArtifactTable } from './ArtifactTable'
+import { FastModelBadge } from './FastModelBadge'
+import { TaskCost } from './TaskCost'
 import { PaperclipIcon } from './Icons'
 import '../card-symbol.css'
 import '../agent-node.css'
@@ -130,6 +132,7 @@ export function TaskSummary({
           (kind === 'note' || kind === 'thought') && <span aria-hidden="true">✎ </span>
         )}
         {ordinal}
+        <FastModelBadge node={node} />
       </span>
       <span className="task-summary__meta">
         <span
@@ -184,6 +187,7 @@ export function TaskSummary({
               <span className="task-summary__timing-label">DURATION</span>
               <span className="task-summary__timing-value">{formatWorkingTime(duration)}</span>
             </span>
+            <TaskCost node={node} />
           </span>
         </span>
       </span>
@@ -216,6 +220,7 @@ export function TaskSummary({
             <span>{result.summary}</span>
           </span>
         </span>
+        <TaskCost node={node} />
       </span>
     )
   }
@@ -238,6 +243,7 @@ export function TaskSummary({
               <span className="task-summary__timing-label">LAST RESPONSE</span>
               <span className="task-summary__timing-value">{formatResponseAge(responseAge)}</span>
             </span>
+            <TaskCost node={node} />
           </span>
           <span className="task-summary__foot-text">{preview.text}</span>
         </span>
@@ -252,6 +258,7 @@ export function TaskSummary({
       <span className="task-summary__prompt">{promptLine}</span>
       <span className={`task-summary__foot task-summary__foot--${preview.tone}`}>
         <span className="task-summary__foot-label">{preview.label}</span>
+        <TaskCost node={node} />
         <span className="task-summary__foot-text">{preview.text}</span>
       </span>
     </span>

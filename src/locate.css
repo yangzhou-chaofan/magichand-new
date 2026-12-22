@@ -35,6 +35,65 @@
   transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+.node-history-area {
+  position: fixed;
+  z-index: 76;
+  inset: min(80px, 20vh) max(6px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left));
+  pointer-events: none;
+}
+.node-history-grip {
+  display: grid;
+  place-items: center;
+  height: 26px;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+.node-history-grip::before {
+  content: '';
+  width: 30px;
+  height: 12px;
+  background: radial-gradient(circle, var(--ink) 1.3px, transparent 1.5px) 0 0 / 6px 6px;
+  opacity: 0.45;
+}
+.node-history-grip:hover::before { opacity: 0.8; }
+.node-history-grip:active { cursor: grabbing; }
+.node-history {
+  position: absolute;
+  width: max-content;
+  pointer-events: auto;
+  top: 20%;
+  right: 10px;
+  display: grid;
+  border-radius: 14px;
+  border: 1px solid rgb(var(--ink-rgb) / 0.15);
+  background: rgb(var(--surface-rgb) / 0.94);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.08);
+  overflow: hidden;
+}
+.node-history button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 38px;
+  padding: 0 12px;
+  color: var(--ink);
+  font-size: 13px;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+.node-history button + button { border-top: 1px solid rgb(var(--ink-rgb) / 0.12); }
+.node-history button:enabled:hover { background: rgb(var(--ink-rgb) / 0.07); }
+.node-history button:focus-visible { outline: 2px solid currentColor; outline-offset: -4px; }
+.node-history button:disabled { opacity: 0.4; cursor: default; }
+.node-history svg { width: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+@media (max-width: 900px) {
+  .node-history { right: 0; }
+  .node-history-grip { height: 34px; }
+  .node-history button { flex-direction: column; justify-content: center; gap: 1px; padding: 0 5px; min-height: 44px; font-size: 10px; }
+}
+
 @keyframes locate-node-pulse {
   0% {
     opacity: 1;

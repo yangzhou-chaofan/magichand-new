@@ -49,6 +49,12 @@ export interface TaskActivity {
   at: string
 }
 
+export interface TurnCost {
+  turnId: string
+  /** Model usage in USD, not an account balance or media-generation charge. */
+  usd: number
+}
+
 export interface TaskNode {
   id: string
   sessionId: string
@@ -76,6 +82,10 @@ export interface TaskNode {
   artifact?: NodeArtifact
   /** Reference files uploaded with this node's prompt. */
   references?: ReferenceFile[]
+  /** Model sent with this run, independent of later Runtime selections. */
+  execModel?: string
+  /** Settled turns for this node, including retries and continuations. */
+  turnCosts?: TurnCost[]
   /** DSH session this node actually runs in. Forked nodes use a separate session. */
   execDshSessionId?: string | null
   /** True when the node runs in an inherited fork session instead of the tree's main session. */
@@ -245,5 +255,38 @@ export interface ImportSessionRequest {
 
 export interface ImportSessionResponse {
   session: SessionRecord
+  state: ForestState
+}
+
+/** One model offered by a Cohub / platform adapter. */
+export interface ExternalModelSummary {
+  id: string
+  provider: string
+  name?: string
+  contextWindow?: number
+  reasoning?: boolean
+  input?: string[]
+  cost?: Record<string, number | null>
+}
+
+export interface ModelPreset {
+  id: string
+  label: string
+  hint: string
+  provider: string
+  model: string
+}
+
+export interface ModelSettingsResponse {
+  supported: boolean
+  provider: string
+  model: string
+  presets: ModelPreset[]
+  models: ExternalModelSummary[]
+}
+
+export interface ModelSelectionResponse {
+  provider: string
+  model: string
   state: ForestState
 }

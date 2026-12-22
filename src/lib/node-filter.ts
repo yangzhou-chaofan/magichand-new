@@ -1,3 +1,4 @@
+import { isPrintedNote } from '../../shared/node-kind'
 import type { TaskNode } from '../../shared/types'
 import { hasUnreadResult } from './read-state'
 
@@ -11,13 +12,19 @@ export const NODE_FILTER_LEGACY_ACTIVE_NEW_VALUE = 'active-new'
 export const BROWSER_TIME_ZONE = 'auto'
 
 export type NodeFilterStatus = 'active' | 'new' | 'done' | 'failed' | 'stopped'
-export type NodeFilterKind = 'task' | 'note' | 'thought' | 'result'
+export type NodeFilterKind = 'task' | 'human-note' | 'agent-note' | 'thought' | 'result'
 export type NodeTimeRange = 'all' | 'today' | '1h' | '3h' | '12h' | '24h' | '7d' | '30d'
 
 export interface NodeFilterState {
   statuses: NodeFilterStatus[]
   kinds: NodeFilterKind[]
+  hideAgentNotes?: boolean
   timeRange: NodeTimeRange
+  /**
+   * Optional subtree root: only this node and its descendants remain in scope,
+   * so viewing a branch behaves like focusing that node as a new tree root.
+   */
+  focusRootId?: string | null
 }
 
 export interface NodeFilterOptions {
@@ -45,7 +52,8 @@ export const NODE_FILTER_STATUS_OPTIONS: Array<NodeFilterOption<NodeFilterStatus
 
 export const NODE_FILTER_KIND_OPTIONS: Array<NodeFilterOption<NodeFilterKind>> = [
   { id: 'task', label: 'Tasks' },
-  { id: 'note', label: 'Notes' },
+  { id: 'human-note', label: 'Human Notes' },
+  { id: 'agent-note', label: 'Agent Notes' },
   { id: 'thought', label: 'Thoughts' },
   { id: 'result', label: 'Results' },
 ]
@@ -86,19 +94,69 @@ export function isNodeTimeFilterActive(filter: NodeFilterState): boolean {
 
 export function isNodeFilterActive(filter: NodeFilterState): boolean {
   return (
+    filter.hideAgentNotes === true ||
     filter.statuses.length > 0 ||
     filter.kinds.length > 0 ||
-    isNodeTimeFilterActive(filter)
+    isNodeTimeFilterActive(filter) ||
+    Boolean(filter.focusRootId)
   )
 }
 
 /** Number of selected rules, shown in the trigger badge. */
 export function activeNodeFilterRuleCount(filter: NodeFilterState): number {
   return (
+    (filter.hideAgentNotes ? 1 : 0) +
     filter.statuses.length +
     filter.kinds.length +
-    (isNodeTimeFilterActive(filter) ? 1 : 0)
+    (isNodeTimeFilterActive(filter) ? 1 : 0) +
+    (filter.focusRootId ? 1 : 0)
   )
+}
+
+/** Return a copy of the filter with its subtree root set or cleared. */
+export function setFilterFocusRoot(
+  filter: NodeFilterState,
+  rootId: string | null | undefined,
+): NodeFilterState {
+  const next = { ...filter }
+  if (rootId) next.focusRootId = rootId
+  else delete next.focusRootId
+  return next
+}
+
+/**
+ * Ids of the focused node and all of its descendants. Returns null when no
+ * root is set or the root no longer exists in the given node list, so callers
+ * can fall back to the full tree instead of rendering an empty view.
+ */
+export function subtreeIdsForRoot(
+  nodes: readonly Pick<TaskNode, 'id' | 'parentId'>[],
+  rootId: string | null | undefined,
+): Set<string> | null {
+  if (!rootId) return null
+  if (!nodes.some((node) => node.id === rootId)) return null
+  const ids = new Set<string>([rootId])
+  let grew = true
+  while (grew) {
+    grew = false
+    for (const node of nodes) {
+      if (node.parentId && ids.has(node.parentId) && !ids.has(node.id)) {
+        ids.add(node.id)
+        grew = true
+      }
+    }
+  }
+  return ids
+}
+
+/** True when the node stays visible under the filter's current subtree root. */
+export function nodeInFocusSubtree(
+  nodes: readonly Pick<TaskNode, 'id' | 'parentId'>[],
+  filter: NodeFilterState,
+  nodeId: string,
+): boolean {
+  const ids = subtreeIdsForRoot(nodes, filter.focusRootId)
+  return ids === null || ids.has(nodeId)
 }
 
 /**
@@ -116,12 +174,19 @@ export function isActiveNewQuickFilter(filter: NodeFilterState): boolean {
 
 /** Flip between the Active & new preset and the unfiltered view. */
 export function toggleActiveNewQuickFilter(filter: NodeFilterState): NodeFilterState {
-  return isActiveNewQuickFilter(filter) ? EMPTY_NODE_FILTER : ACTIVE_NEW_QUICK_FILTER
+  const next = isActiveNewQuickFilter(filter) ? EMPTY_NODE_FILTER : ACTIVE_NEW_QUICK_FILTER
+  const scoped = filter.focusRootId ? { ...next, focusRootId: filter.focusRootId } : next
+  return filter.hideAgentNotes ? { ...scoped, hideAgentNotes: true } : scoped
+}
+
+export function toggleHideAgentNotes(filter: NodeFilterState): NodeFilterState {
+  const { hideAgentNotes, ...rules } = filter
+  return hideAgentNotes ? rules : { ...rules, hideAgentNotes: true }
 }
 
 export function nodeFilterKind(node: TaskNode): NodeFilterKind {
   if (node.kind === 'artifact') return 'result'
-  if (node.kind === 'note') return 'note'
+  if (node.kind === 'note') return isPrintedNote(node) ? 'agent-note' : 'human-note'
   if (node.kind === 'thought') return 'thought'
   return 'task'
 }
@@ -381,6 +446,7 @@ function nodeMatchesStatusAndKind(node: TaskNode, filter: NodeFilterState): bool
   ) {
     return false
   }
+  if (filter.hideAgentNotes && nodeFilterKind(node) === 'agent-note') return false
   if (filter.kinds.length > 0 && !filter.kinds.includes(nodeFilterKind(node))) {
     return false
   }
@@ -420,8 +486,10 @@ export function filterNodes<T extends TaskNode>(
   if (!isNodeFilterActive(filter)) return [...nodes]
   const effective = effectiveFilterOptions(options)
   const window = nodeTimeWindow(filter.timeRange, effective)
+  const subtreeIds = subtreeIdsForRoot(nodes, filter.focusRootId)
   return nodes.filter(
     (node) =>
+      (!subtreeIds || subtreeIds.has(node.id)) &&
       nodeMatchesStatusAndKind(node, filter) &&
       nodeWithinTimeWindow(node, window),
   )
@@ -456,7 +524,8 @@ export function countNodeFilters(
   }
   const kinds: Record<NodeFilterKind, number> = {
     task: 0,
-    note: 0,
+    'human-note': 0,
+    'agent-note': 0,
     thought: 0,
     result: 0,
   }
@@ -513,12 +582,27 @@ export function toggleNodeFilterStatus(
   }
 }
 
+const HIDE_RESULTS: NodeFilterKind[] = ['task', 'human-note', 'thought']
+
+export const KIND_PRESETS: { label: string; kinds: NodeFilterKind[] }[] = [
+  { label: 'Hide results', kinds: HIDE_RESULTS },
+  { label: 'Todos only', kinds: ['task'] },
+]
+
+export function matchesKindPreset(filter: NodeFilterState, kinds: NodeFilterKind[]): boolean {
+  return filter.kinds.length === kinds.length && kinds.every(kind => filter.kinds.includes(kind))
+}
+
+export function toggleKindPreset(filter: NodeFilterState, kinds: NodeFilterKind[]): NodeFilterState {
+  return { ...filter, kinds: matchesKindPreset(filter, kinds) ? [] : [...kinds] }
+}
+
 export function toggleNodeFilterKind(
   filter: NodeFilterState,
   kind: NodeFilterKind,
 ): NodeFilterState {
   return {
-    ...filter,
+    ...(kind === 'agent-note' && filter.hideAgentNotes ? toggleHideAgentNotes(filter) : filter),
     kinds: toggleSelection(filter.kinds, kind, NODE_FILTER_KIND_OPTIONS),
   }
 }
@@ -562,10 +646,24 @@ export function parseNodeFilter(value: string | null): NodeFilterState {
     )
       ? (record.timeRange as NodeTimeRange)
       : 'all'
+    // The former Notes selection included both authors, including in Hide results.
+    const kinds = Array.isArray(record.kinds)
+      ? record.kinds.flatMap(kind => kind === 'note' ? ['human-note', 'agent-note'] : [kind])
+      : []
+    const selected = parseSelection(kinds, NODE_FILTER_KIND_OPTIONS)
+    // Old presets were saved as a plain set of kinds. Only migrate that exact set.
+    const oldHideResults = !record.kindVersion && selected.length === HIDE_RESULTS.length + 1 &&
+      selected.includes('agent-note') && HIDE_RESULTS.every(kind => selected.includes(kind))
+    const focusRootId =
+      typeof record.focusRootId === 'string' && record.focusRootId.trim()
+        ? record.focusRootId
+        : undefined
     return {
       statuses: parseSelection(record.statuses, NODE_FILTER_STATUS_OPTIONS),
-      kinds: parseSelection(record.kinds, NODE_FILTER_KIND_OPTIONS),
+      ...(record.hideAgentNotes === true ? { hideAgentNotes: true } : {}),
+      kinds: oldHideResults ? [...HIDE_RESULTS] : selected,
       timeRange,
+      ...(focusRootId ? { focusRootId } : {}),
     }
   } catch {
     return EMPTY_NODE_FILTER
@@ -575,9 +673,12 @@ export function parseNodeFilter(value: string | null): NodeFilterState {
 export function serializeNodeFilter(filter: NodeFilterState): string {
   if (!isNodeFilterActive(filter)) return NODE_FILTER_OFF_VALUE
   return JSON.stringify({
+    kindVersion: 2,
+    hideAgentNotes: filter.hideAgentNotes,
     statuses: filter.statuses,
     kinds: filter.kinds,
     timeRange: filter.timeRange,
+    ...(filter.focusRootId ? { focusRootId: filter.focusRootId } : {}),
   })
 }
 
@@ -613,8 +714,10 @@ export function setNodeFilterForProject(
   if (isNodeFilterActive(filter)) {
     next[scope] = {
       statuses: [...filter.statuses],
+      ...(filter.hideAgentNotes ? { hideAgentNotes: true } : {}),
       kinds: [...filter.kinds],
       timeRange: filter.timeRange,
+      ...(filter.focusRootId ? { focusRootId: filter.focusRootId } : {}),
     }
   } else {
     delete next[scope]

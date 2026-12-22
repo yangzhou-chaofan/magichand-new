@@ -9,11 +9,21 @@ import type {
   ReferenceFile,
   SessionRecord,
   TaskNode,
+  TurnCost,
 } from '../shared/types'
+import type { HistoricalTurnCost } from './dsh-bridge'
 import { deriveSessionTitle, deriveTaskTitle, stripMarkdown } from '../shared/title'
 import { isPrintedNote } from '../shared/node-kind'
 import { approvalRuleKey } from './approvals'
-import { extractInteractionLinks, extractTreeExpansions, type ExpandedNodeSpec, type TreeExpansionSpec } from './map-protocol'
+import {
+  MAX_EXPANSION_NODES_PER_RESULT,
+  MAX_PRINTED_NOTES,
+  collapseTreeExpansions,
+  extractInteractionLinks,
+  extractTreeExpansions,
+  type ExpandedNodeSpec,
+  type TreeExpansionSpec,
+} from './map-protocol'
 
 const TERMINAL: TaskNode['status'][] = ['done', 'error', 'cancelled']
 
@@ -38,6 +48,7 @@ function continuationPatch(reason: 'restart' | 'stopped' = 'restart'): Partial<T
   return {
     status: 'queued',
     resumeRequested: true,
+    execModel: undefined,
     resumeReason: reason,
     error: null,
     finishReason: null,
@@ -540,7 +551,8 @@ export class ForestStore {
     const added: TaskNode[] = []
     const touchedSessions = new Set<string>()
     const baseTime = Date.now()
-    for (const expansion of expansions) {
+    const collapsed = collapseTreeExpansions(expansions).expansions
+    for (const expansion of collapsed) {
       const activeSessions = this.data.sessions.filter((session) => !session.archivedAt)
       const treeTitle = stripMarkdown(expansion.tree).trim().toLowerCase()
       const session =
@@ -584,7 +596,7 @@ export class ForestStore {
           (node) =>
             node.sessionId === session.id &&
             node.parentId === parentId &&
-            (node.kind ?? 'task') === 'thought' &&
+            ((node.kind ?? 'task') === 'thought' || isPrintedNote(node)) &&
             titleOf(node).toLowerCase() === title.toLowerCase(),
         ) ||
         addedForTree.some(
@@ -594,27 +606,32 @@ export class ForestStore {
         )
       const addSpecs = (parentId: string, specs: ExpandedNodeSpec[]) => {
         for (const spec of specs) {
-          if (added.length >= 120) return
+          if (added.length >= MAX_EXPANSION_NODES_PER_RESULT + 1) return
           const title = stripMarkdown(spec.title).trim().slice(0, 120)
           if (!title || existsTitle(parentId, title)) continue
           const stamp = new Date(baseTime + added.length).toISOString()
+          const groupedBody =
+            spec.groupedCount !== undefined && typeof spec.body === 'string'
+              ? spec.body.trim()
+              : ''
+          const grouped = groupedBody.length > 0
           const node: TaskNode = {
-            id: `thought_${randomUUID().slice(0, 12)}`,
+            id: `${grouped ? 'note' : 'thought'}_${randomUUID().slice(0, 12)}`,
             sessionId: session.id,
             parentId,
             title,
             prompt: title,
-            kind: 'thought',
+            kind: grouped ? 'note' : 'thought',
             author: 'agent',
             status: 'done',
-            result: '',
+            result: groupedBody,
             error: null,
             createdAt: stamp,
             updatedAt: stamp,
             startedAt: null,
             completedAt: stamp,
             dshMessageId: null,
-            finishReason: 'thought',
+            finishReason: grouped ? 'note' : 'thought',
             durationMs: null,
             todos: [],
             activity: [],
@@ -644,7 +661,17 @@ export class ForestStore {
    */
   addPrintedNotes(parentId: string, specs: ExpandedNodeSpec[]): TaskNode[] {
     const parent = this.nodeById(parentId)
-    if (!parent || specs.length === 0) return []
+    if (!parent || specs.length === 0 || isPrintedNote(parent)) return []
+    // Count only contiguous agent-note descendants, never a child task's notes.
+    const existing = new Set([parentId])
+    let remaining = MAX_PRINTED_NOTES
+    for (const id of existing) {
+      for (const node of this.data.nodes) {
+        if (node.parentId !== id || !isPrintedNote(node) || existing.has(node.id)) continue
+        existing.add(node.id)
+        if (--remaining === 0) return []
+      }
+    }
     const added: TaskNode[] = []
     const baseTime = Date.now()
     const titleOf = (node: TaskNode) => stripMarkdown(node.title).trim().toLowerCase()
@@ -662,10 +689,14 @@ export class ForestStore {
       )
     const addSpecs = (nodeParentId: string, list: ExpandedNodeSpec[]) => {
       for (const spec of list) {
-        if (added.length >= 120) return
+        if (added.length >= remaining) return
         const title = stripMarkdown(spec.title).trim().slice(0, 120)
         if (!title || exists(nodeParentId, title)) continue
         const stamp = new Date(baseTime + added.length).toISOString()
+        const groupedBody =
+          spec.groupedCount !== undefined && typeof spec.body === 'string'
+            ? spec.body.trim()
+            : ''
         const node: TaskNode = {
           id: `note_${randomUUID().slice(0, 12)}`,
           sessionId: parent.sessionId,
@@ -675,7 +706,7 @@ export class ForestStore {
           kind: 'note',
           author: 'agent',
           status: 'done',
-          result: '',
+          result: groupedBody,
           error: null,
           createdAt: stamp,
           updatedAt: stamp,
@@ -835,6 +866,7 @@ export class ForestStore {
     const updated = this.updateNode(id, {
       ...wording,
       status: 'queued',
+      execModel: undefined,
       result: '',
       error: null,
       startedAt: null,
@@ -1028,6 +1060,7 @@ export class ForestStore {
       resumeReason: undefined,
       forked: undefined,
       execDshSessionId: undefined,
+      execModel: undefined,
     })
     return { session, node: updated }
   }
@@ -1122,6 +1155,34 @@ export class ForestStore {
     if (session) session.updatedAt = now
     this.notify()
     return nodes
+  }
+
+  /** Late costs must not change the node status, completion time or tree order. */
+  recordTurnCost(id: string, cost?: TurnCost): void {
+    if (!cost || typeof cost.turnId !== 'string' || !cost.turnId.trim() ||
+        !Number.isFinite(cost.usd) || cost.usd < 0) return
+    const node = this.nodeById(id)
+    if (!node || this.data.nodes.some((n) => n.turnCosts?.some((c) => c.turnId === cost.turnId))) return
+    const turnCosts = [...(node.turnCosts ?? []), { turnId: cost.turnId, usd: cost.usd }]
+    this.data.nodes = this.data.nodes.map((n) => n === node ? { ...node, turnCosts } : n)
+    this.notify()
+  }
+
+  /** Historic chats can contain forked history and repeated prompts. Never guess. */
+  restoreTurnCosts(sessionId: string, costs: HistoricalTurnCost[]): void {
+    const candidates = this.data.nodes.filter((node) =>
+      node.execDshSessionId === sessionId && node.startedAt && node.completedAt &&
+      TERMINAL.includes(node.status) && node.kind !== 'artifact' && node.kind !== 'thought',
+    )
+    for (const cost of costs) {
+      if (!cost || typeof cost.prompt !== 'string') continue
+      const start = Date.parse(cost.startedAt)
+      const end = Date.parse(cost.completedAt)
+      if (!(start <= end)) continue
+      const matches = candidates.filter((node) => node.prompt.trim() === cost.prompt &&
+        Date.parse(node.startedAt!) <= start && end <= Date.parse(node.completedAt!))
+      if (matches.length === 1) this.recordTurnCost(matches[0].id, cost)
+    }
   }
 
   updateNode(id: string, patch: Partial<TaskNode>, notify = true): TaskNode {
@@ -1231,16 +1292,7 @@ export class ForestStore {
     for (const node of this.data.nodes) {
       if (!TERMINAL.includes(node.status)) {
         if (node.status === 'running') {
-          node.status = 'queued'
-          node.resumeRequested = true
-          node.resumeReason = 'restart'
-          node.error = null
-          node.finishReason = null
-          node.completedAt = null
-          node.startedAt = null
-          node.durationMs = null
-          node.dshMessageId = null
-          node.needsReevaluation = false
+          Object.assign(node, continuationPatch())
           changed = true
         }
         // Queued work (including notes and paused archived trees) stays

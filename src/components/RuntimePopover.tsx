@@ -1,16 +1,14 @@
 import { useEffect } from 'react'
 import { useModalDismiss } from '../hooks/useModalDismiss'
 import type { ForestState } from '../../shared/types'
-import {
-  BROWSER_TIME_ZONE,
-  listFilterTimeZones,
-} from '../lib/node-filter'
+import { TimeZonePicker } from './TimeZonePicker'
 import type { CardSizeRange } from '../lib/card-size'
 import type { Theme, ThemePreference } from '../lib/theme'
 import { BloomDensityControl } from './BloomDensityControl'
 import { CardSizeControl } from './CardSizeControl'
 import { CohubIdentitySection } from './CohubIdentitySection'
 import { CohubLineageSection } from './CohubLineagePanel'
+import { ModelSection } from './ModelSection'
 import { CloseIcon } from './Icons'
 import { RuntimeRestartSection } from './RuntimeRestartSection'
 import { TextSizeControl } from './TextSizeControl'
@@ -82,11 +80,6 @@ export function RuntimePopover({
   const selectedSession = selectedSessionId
     ? state.sessions.find((session) => session.id === selectedSessionId)
     : undefined
-  const timeZones = listFilterTimeZones()
-  const zoneOptions =
-    timeZonePreference !== BROWSER_TIME_ZONE && !timeZones.includes(timeZonePreference)
-      ? [timeZonePreference, ...timeZones]
-      : timeZones
   const live = runtime.mode === 'live'
   const { closing, requestClose } = useModalDismiss(onClose)
 
@@ -163,6 +156,8 @@ export function RuntimePopover({
           )}
         </dl>
 
+        {live && <ModelSection provider={runtime.provider} model={runtime.model} />}
+
         <CohubIdentitySection mode={runtime.mode} />
         {selectedSession && (
           <CohubLineageSection session={selectedSession} nodes={state.nodes} />
@@ -191,19 +186,7 @@ export function RuntimePopover({
               Used for time filters such as Today.
             </p>
           </div>
-          <select
-            className="runtime-timezone__select"
-            value={timeZonePreference}
-            onChange={(event) => onTimeZoneChange(event.target.value)}
-            aria-label="Time zone for time filters"
-          >
-            <option value={BROWSER_TIME_ZONE}>Browser default ({timeZone})</option>
-            {zoneOptions.map((zone) => (
-              <option key={zone} value={zone}>
-                {zone}
-              </option>
-            ))}
-          </select>
+          <TimeZonePicker value={timeZonePreference} resolved={timeZone} onChange={onTimeZoneChange} />
         </div>
 
         <div className="runtime-theme">

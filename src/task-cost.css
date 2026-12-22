@@ -1,0 +1,30 @@
+.task-cost {
+  display: flex;
+  flex: none;
+  align-items: baseline;
+  gap: 3px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+
+.task-summary__timing > .task-cost,
+.focus-info__meta > .task-cost {
+  flex-basis: 100%;
+}
+
+.task-summary__foot--done .task-summary__timing:has(.task-cost) {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+
+.task-summary__foot--done .task-cost {
+  flex-basis: auto;
+}
+
+.focus-info__meta > .task-cost {
+  margin-left: 0;
+  color: rgb(var(--ink-rgb) / 0.68);
+  text-transform: none;
+}

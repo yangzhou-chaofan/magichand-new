@@ -20,6 +20,7 @@ import type { CardSizeRange } from '../lib/card-size'
 import { latestTask } from '../lib/format'
 import { filterNodes, isNodeFilterActive, type NodeFilterState } from '../lib/node-filter'
 import { descendantCounts, foldedDescendants } from '../lib/mindmap'
+import { isPrintedNote } from '../../shared/node-kind'
 import { growForWidth, prefersReducedMotion, type Vec2 } from '../lib/motion'
 import { useNewNodeIds } from '../hooks/useNewNodeIds'
 import { createBloomLayoutCache, type BloomLayoutCache } from '../lib/layout-cache'
@@ -44,6 +45,7 @@ interface BloomLayerProps {
   filterNow: number
   onOpen: (node: TaskNode, rect: DOMRect) => void
   onInspect?: (node: TaskNode, rect: DOMRect) => void
+  onFocusSubtree?: (node: TaskNode) => void
   onCreateChild: (parent: TaskNode, content: string, mode: NodeCreateMode) => Promise<boolean>
   foldedIds: Set<string>
   foldsEnabled?: boolean
@@ -116,7 +118,10 @@ const MemoTaskCard = memo(
     previous.quickEnter === next.quickEnter &&
     previous.skipEntrance === next.skipEntrance &&
     previous.fold?.folded === next.fold?.folded &&
-    previous.fold?.count === next.fold?.count,
+    previous.fold?.count === next.fold?.count &&
+    previous.fold?.pinned === next.fold?.pinned &&
+    previous.onFocusSubtree === next.onFocusSubtree &&
+    previous.subtreeRoot === next.subtreeRoot,
 )
 
 function linkToneFor(
@@ -147,6 +152,7 @@ function BloomLayerComponent({
   filterNow,
   onOpen,
   onInspect,
+  onFocusSubtree,
   onCreateChild,
   foldedIds,
   foldsEnabled = true,
@@ -659,6 +665,8 @@ function BloomLayerComponent({
               onLeave={handleLeave}
               onOpen={onOpen}
               onInspect={onInspect}
+              onFocusSubtree={onFocusSubtree}
+              subtreeRoot={Boolean(filter.focusRootId) && node.id === filter.focusRootId}
               onAdd={handleAdd}
               adding={addingId === node.id}
               current={node.id === currentId}
@@ -669,6 +677,7 @@ function BloomLayerComponent({
                   ? {
                       folded: foldedIds.has(node.id),
                       count: descendants,
+                      pinned: isPrintedNote(node),
                       onToggle: () => onToggleFold(node.id),
                     }
                   : undefined

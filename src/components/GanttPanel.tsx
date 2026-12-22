@@ -69,6 +69,12 @@ function rowTooltip(row: GanttRow, sessionTitle: string): string {
   return lines.join('\n')
 }
 
+function localMinute(ms: number) {
+  return new Date(ms - new Date(ms).getTimezoneOffset() * 60000).toISOString().slice(0, 16)
+}
+
+const periods = ['All time', '1h', '24h', '7d', 'Custom'] as const
+
 export function GanttPanel({
   state,
   selectedSessionId,
@@ -107,8 +113,12 @@ export function GanttPanel({
       ),
     [effectiveScope, selectedSession?.id, state.nodes],
   )
+  const [period, setPeriod] = useState<typeof periods[number]>('All time')
+  const [from, setFrom] = useState(() => localMinute(Date.now() - 86400000))
+  const [to, setTo] = useState(() => localMinute(Date.now() + 60000))
+  const rolling = period !== 'Custom' && period !== 'All time'
   const clockRunning =
-    anyActive || (filtering && isNodeTimeFilterActive(filter))
+    rolling || anyActive || (filtering && isNodeTimeFilterActive(filter))
   const now = useLiveClock(clockRunning, anyActive ? 1_000 : 30_000)
   const scopedNodes = useMemo(
     () =>
@@ -137,7 +147,19 @@ export function GanttPanel({
       }).filter(isGanttNode).length,
     [effectiveScope, selectedSessionId, state.nodes],
   )
-  const chart = useMemo(() => buildGanttChart(scopedNodes, now), [scopedNodes, now])
+  const range = useMemo(() => {
+    if (period === 'All time') return undefined
+    if (period === 'Custom') {
+      const startMs = Date.parse(from)
+      const endMs = Date.parse(to)
+      return startMs < endMs ? { startMs, endMs } : undefined
+    }
+    const hours = { '1h': 1, '24h': 24, '7d': 168 }[period]
+    return { startMs: now - hours * 3600000, endMs: now }
+  }, [period, from, to, now])
+  const invalidRange = period === 'Custom' && !range
+  const chart = useMemo(() => buildGanttChart(invalidRange ? [] : scopedNodes, now, range),
+    [scopedNodes, now, range, invalidRange])
 
   const groups = useMemo(() => {
     if (chart.rows.length === 0) return []
@@ -388,7 +410,7 @@ export function GanttPanel({
             </h2>
             <div className="gantt-panel__meta">
               {chart.rows.length} {chart.rows.length === 1 ? 'task' : 'tasks'}
-              {filtering && scopedTotal > chart.rows.length
+              {(filtering || range) && scopedTotal > chart.rows.length
                 ? ` of ${scopedTotal} (filtered)`
                 : ''}
               {effectiveScope === 'all' && groups.length > 0
@@ -443,6 +465,14 @@ export function GanttPanel({
                 </button>
               </div>
             )}
+            <div className="gantt-scope gantt-period" role="group" aria-label="Time range">
+              {periods.map(value => (
+                <button type="button" key={value} className="gantt-scope__btn"
+                  aria-pressed={period === value} onClick={() => setPeriod(value)}>
+                  {value}
+                </button>
+              ))}
+            </div>
             {mapFilterActive && (
               <button
                 type="button"
@@ -482,12 +512,27 @@ export function GanttPanel({
               ))}
             </div>
           )}
+          {period === 'Custom' && (
+            <div className="gantt-dates">
+              <label>From <input type="datetime-local" value={from} onChange={e => setFrom(e.target.value)} /></label>
+              <label>To <input type="datetime-local" value={to} onChange={e => setTo(e.target.value)} /></label>
+              <span>Local time · {Intl.DateTimeFormat().resolvedOptions().timeZone}</span>
+            </div>
+          )}
         </div>
 
         <div className="gantt-body">
           {chart.rows.length === 0 ? (
             <div className="gantt-empty" role="status">
-              {filtering && scopedTotal > 0 ? (
+              {invalidRange ? (
+                <strong>Choose a start and a later end time.</strong>
+              ) : range ? (
+                <>
+                  <strong>No matching tasks in this time range</strong>
+                  {filtering && <span>Map filter is also applied.</span>}
+                  <button type="button" className="gantt-empty__btn" onClick={() => setPeriod('All time')}>Reset time range</button>
+                </>
+              ) : filtering && scopedTotal > 0 ? (
                 <>
                   <strong>No tasks match the map filter</strong>
                   <span>
@@ -575,7 +620,7 @@ export function GanttPanel({
                             } as CSSProperties
                           }
                         >
-                          {row.waitLeftPct !== null && row.waitWidthPct !== null && (
+                          {row.waitLeftPct !== null && !!row.waitWidthPct && (
                             <span
                               className="gantt-wait"
                               style={{
@@ -611,7 +656,7 @@ export function GanttPanel({
                               {formatWorkingTime(row.durationMs)}
                             </span>
                           </button>
-                          <button
+                          {row.startMs < chart.endMs && <button
                             type="button"
                             className={`gantt-bar gantt-bar--${row.node.status}${
                               row.openEnded ? ' is-open' : ''
@@ -624,7 +669,7 @@ export function GanttPanel({
                             title={rowTooltip(row, group.title)}
                             aria-label={ariaLabel}
                             tabIndex={-1}
-                          />
+                          />}
                         </div>
                       )
                     })}

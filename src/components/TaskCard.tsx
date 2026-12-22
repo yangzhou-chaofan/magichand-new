@@ -1,4 +1,5 @@
 import { useCallback, useRef, type CSSProperties, type PointerEvent } from 'react'
+import { usesFastModel } from '../../shared/task-model'
 import type { TaskNode } from '../../shared/types'
 import { useSpringValue } from '../hooks/useSpringValue'
 import { useBloomEntrance } from '../hooks/useBloomEntrance'
@@ -11,9 +12,10 @@ import { cardTitle, statusLabel } from '../lib/format'
 import { linkArtifactOf } from '../lib/artifacts'
 import { isHoverPointer } from '../lib/pointer'
 import { hasUnreadResult } from '../lib/read-state'
-import { PlusIcon } from './Icons'
+import { PlusIcon, SubtreeIcon } from './Icons'
 import { TaskArt } from './TaskArt'
 import { TaskSummary } from './TaskSummary'
+import { taskCostText } from './TaskCost'
 import '../task-card-bloom.css'
 
 export interface RelaxTarget {
@@ -38,7 +40,10 @@ interface TaskCardProps {
   onLeave: (id: string, related: EventTarget | null) => void
   onOpen: (node: TaskNode, rect: DOMRect) => void
   onInspect?: (node: TaskNode, rect: DOMRect) => void
+  onFocusSubtree?: (node: TaskNode) => void
   onAdd: (node: TaskNode) => void
+  /** True when this card is the root of the active subtree focus view. */
+  subtreeRoot?: boolean
   adding: boolean
   /** Marks the tree's current (latest) node with ◆ inside the card group. */
   current?: boolean
@@ -50,6 +55,8 @@ interface TaskCardProps {
   fold?: {
     folded: boolean
     count: number
+    /** Printed-note groups keep their collapse toggle visible while expanded. */
+    pinned?: boolean
     onToggle: () => void
   }
 }
@@ -75,7 +82,9 @@ export function TaskCard({
   onLeave,
   onOpen,
   onInspect,
+  onFocusSubtree,
   onAdd,
+  subtreeRoot = false,
   adding,
   current = false,
   quickEnter = false,
@@ -90,6 +99,7 @@ export function TaskCard({
   const artIndex = index
   const kind = node.kind ?? 'task'
   const headline = cardTitle(node)
+  const cost = taskCostText(node, true)
   const unread = hasUnreadResult(node)
   const linkArtifact = linkArtifactOf(node)
 
@@ -162,7 +172,7 @@ export function TaskCard({
                   ? 'Bot-printed note'
                   : 'Human note'
                 : 'Task'
-        }${unread ? ', unread result' : ''}, ${
+        }${usesFastModel(node) ? ', Fast model' : ''}${cost ? `, estimated cost ${cost}` : ''}${unread ? ', unread result' : ''}, ${
           linkArtifact ? 'open link' : 'open details'
         }.`}
         aria-busy={node.status === 'running'}
@@ -218,20 +228,52 @@ export function TaskCard({
           ⋯
         </button>
       )}
+      {onFocusSubtree && (
+        <button
+          type="button"
+          className={`task-focus${subtreeRoot ? ' is-active' : ''}`}
+          aria-label={
+            subtreeRoot
+              ? `Exit subtree focus for ${headline}`
+              : `Focus subtree rooted at ${headline}`
+          }
+          aria-pressed={subtreeRoot}
+          title={subtreeRoot ? 'Exit subtree focus' : 'Focus subtree'}
+          onPointerMove={handleHoverMove}
+          onPointerLeave={handleLeave}
+          onClick={(event) => {
+            event.stopPropagation()
+            onFocusSubtree(node)
+            if (event.detail > 0) event.currentTarget.blur()
+          }}
+        >
+          <SubtreeIcon size={13} />
+        </button>
+      )}
       {fold && (
         <button
           type="button"
-          className={`mindmap-fold task-card__fold ${fold.folded ? 'is-folded' : ''}`}
+          className={`mindmap-fold task-card__fold ${fold.folded ? 'is-folded' : ''}${
+            fold.pinned ? ' is-pinned' : ''
+          }`}
           aria-expanded={!fold.folded}
           aria-label={
-            fold.folded
-              ? `Unfold ${fold.count === 1 ? '1 descendant' : `${fold.count} descendants`}`
-              : `Fold ${fold.count === 1 ? '1 descendant' : `${fold.count} descendants`}`
+            fold.pinned
+              ? fold.folded
+                ? `Expand ${fold.count} grouped note${fold.count === 1 ? '' : 's'}`
+                : `Collapse ${fold.count} grouped note${fold.count === 1 ? '' : 's'}`
+              : fold.folded
+                ? `Unfold ${fold.count === 1 ? '1 descendant' : `${fold.count} descendants`}`
+                : `Fold ${fold.count === 1 ? '1 descendant' : `${fold.count} descendants`}`
           }
           title={
-            fold.folded
-              ? `Show ${fold.count === 1 ? '1 descendant' : `${fold.count} descendants`}`
-              : `Fold ${fold.count === 1 ? '1 descendant' : `${fold.count} descendants`}`
+            fold.pinned
+              ? fold.folded
+                ? `Expand ${fold.count} grouped note${fold.count === 1 ? '' : 's'}`
+                : `Collapse ${fold.count} grouped note${fold.count === 1 ? '' : 's'}`
+              : fold.folded
+                ? `Show ${fold.count === 1 ? '1 descendant' : `${fold.count} descendants`}`
+                : `Fold ${fold.count === 1 ? '1 descendant' : `${fold.count} descendants`}`
           }
           onPointerMove={handleHoverMove}
           onPointerLeave={handleLeave}

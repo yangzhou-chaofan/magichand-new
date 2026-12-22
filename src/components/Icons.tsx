@@ -176,6 +176,16 @@ export function FilterIcon(props: IconProps) {
   )
 }
 
+export function SubtreeIcon(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <circle cx="10" cy="10" r="4.8" />
+      <circle cx="10" cy="10" r="1.5" fill="currentColor" stroke="none" />
+      <path d="M10 2.9v2.3M10 14.8v2.3M2.9 10h2.3M14.8 10h2.3" />
+    </svg>
+  )
+}
+
 export function GanttIcon(props: IconProps) {
   return (
     <svg {...base(props)}>

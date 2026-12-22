@@ -24,10 +24,37 @@ function hourLabel(hour: number): string {
   return `${String(hour).padStart(2, '0')}:00`
 }
 
+function PromptBar({ kind, count, max, total, period, label, peak, flip }: {
+  kind: 'hour' | 'day'
+  count: number
+  max: number
+  total: number
+  period: string
+  label: string
+  peak: boolean
+  flip: boolean
+}) {
+  const base = `analytics-${kind}`
+  const share = total ? (count / total) * 100 : 0
+  const details = `${count} prompt${count === 1 ? '' : 's'} · ${share > 0 && share < 0.1 ? '<0.1' : Number(share.toFixed(1))}%`
+  return (
+    <button type="button" className={`${base}${peak ? ' is-peak' : ''}`}
+      aria-label={`${period} · ${details}`} onClick={event => event.currentTarget.focus({ preventScroll: true })}>
+      <span className={`${base}__track`}>
+        <span className={`${base}__bar`} style={{ height: count ? `${Math.max(5, count / max * 100)}%` : '0%' }}>
+          {count > 0 && <span className={`analytics-bar__value${count >= 100 ? ' is-wide' : ''}`}>{count}</span>}
+          <span className={`analytics-bar__tip${flip ? ' is-left' : ''}`} role="tooltip">
+            <strong>{period}</strong>{details}
+          </span>
+        </span>
+      </span>
+      <span className={`${base}__label`}>{label}</span>
+    </button>
+  )
+}
+
 export function AnalyticsPanel({ state, timeZone, onClose, onOpenNode }: AnalyticsPanelProps) {
   const [range, setRange] = useState<AnalyticsRange>('7d')
-  const [activeHour, setActiveHour] = useState<number | null>(null)
-  const [activeDay, setActiveDay] = useState<string | null>(null)
   const cardRef = useRef<HTMLDivElement>(null)
   const { closing, requestClose } = useModalDismiss(onClose)
 
@@ -68,18 +95,10 @@ export function AnalyticsPanel({ state, timeZone, onClose, onOpenNode }: Analyti
   const averageLabel = Number.isInteger(data.averagePerDay)
     ? String(data.averagePerDay)
     : data.averagePerDay.toFixed(1)
-  const hourlyHint =
-    activeHour !== null
-      ? `${hourLabel(activeHour)}–${hourLabel((activeHour + 1) % 24)} · ${data.hourly[activeHour]} prompt${data.hourly[activeHour] === 1 ? '' : 's'}`
-      : data.peakHour
-        ? `Peak ${peakLabel} · ${data.peakHour.count} prompt${data.peakHour.count === 1 ? '' : 's'}`
-        : 'Hourly · selected range'
-  const activeDayBucket = activeDay
-    ? data.daily.find((day) => day.date === activeDay)
-    : undefined
-  const dailyHint = activeDayBucket
-    ? `${activeDayBucket.date} · ${activeDayBucket.count} prompt${activeDayBucket.count === 1 ? '' : 's'}`
-    : data.busiestDay
+  const hourlyHint = data.peakHour
+    ? `Peak ${peakLabel} · ${data.peakHour.count} prompt${data.peakHour.count === 1 ? '' : 's'}`
+    : 'Hourly · selected range'
+  const dailyHint = data.busiestDay
       ? `Peak ${data.busiestDay.label} · ${data.busiestDay.count} prompt${data.busiestDay.count === 1 ? '' : 's'}`
       : 'No prompts'
   const exportCsv = () => {
@@ -219,30 +238,11 @@ export function AnalyticsPanel({ state, timeZone, onClose, onOpenNode }: Analyti
             </div>
             <div className="analytics-hours" aria-label="Prompts by hour of day">
               {data.hourly.map((count, hour) => (
-                <div
-                  key={hour}
-                  className={`analytics-hour${data.peakHour?.hour === hour ? ' is-peak' : ''}${
-                    activeHour === hour ? ' is-active' : ''
-                  }`}
-                  title={`${hourLabel(hour)}–${hourLabel((hour + 1) % 24)} · ${count} prompt${count === 1 ? '' : 's'}`}
-                  onPointerEnter={(event) => {
-                    if (event.pointerType !== 'touch') setActiveHour(hour)
-                  }}
-                  onPointerLeave={() => setActiveHour((value) => (value === hour ? null : value))}
-                >
-                  <span className="analytics-hour__value">{count > 0 ? count : ''}</span>
-                  <span className="analytics-hour__track">
-                    <span
-                      className="analytics-hour__bar"
-                      style={{
-                        height: count > 0 ? `${Math.max(5, (count / hourMax) * 100)}%` : '0%',
-                      }}
-                    />
-                  </span>
-                  <span className="analytics-hour__label">
-                    {hour % 3 === 0 ? String(hour).padStart(2, '0') : ''}
-                  </span>
-                </div>
+                <PromptBar key={hour} kind="hour" count={count} max={hourMax} total={data.total}
+                  peak={data.peakHour?.hour === hour} flip={hour >= 12}
+                  period={`${hourLabel(hour)}–${hourLabel((hour + 1) % 24)}`}
+                  label={hour % 3 === 0 ? String(hour).padStart(2, '0') : ''}
+                />
               ))}
             </div>
           </section>
@@ -261,30 +261,11 @@ export function AnalyticsPanel({ state, timeZone, onClose, onOpenNode }: Analyti
                     index === data.daily.length - 1 ||
                     index % Math.ceil(data.daily.length / 6) === 0
                   return (
-                    <div
-                      key={day.date}
-                      className={`analytics-day${
-                        data.busiestDay?.date === day.date && day.count > 0 ? ' is-peak' : ''
-                      }${activeDay === day.date ? ' is-active' : ''}`}
-                      title={`${day.date} · ${day.count} prompt${day.count === 1 ? '' : 's'}`}
-                      onPointerEnter={(event) => {
-                        if (event.pointerType !== 'touch') setActiveDay(day.date)
-                      }}
-                      onPointerLeave={() =>
-                        setActiveDay((value) => (value === day.date ? null : value))
-                      }
-                    >
-                      <span className="analytics-day__track">
-                        <span
-                          className="analytics-day__bar"
-                          style={{
-                            height:
-                              day.count > 0 ? `${Math.max(5, (day.count / dayMax) * 100)}%` : '0%',
-                          }}
-                        />
-                      </span>
-                      <span className="analytics-day__label">{showLabel ? day.label : ''}</span>
-                    </div>
+                    <PromptBar key={day.date} kind="day" count={day.count} max={dayMax} total={data.total}
+                      peak={data.busiestDay?.date === day.date && day.count > 0}
+                      flip={index >= Math.floor(data.daily.length / 2)}
+                      period={day.date} label={showLabel ? day.label : ''}
+                    />
                   )
                 })}
               </div>

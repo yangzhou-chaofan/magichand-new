@@ -1,17 +1,20 @@
 import type { RuntimeInfo, SessionRecord, TaskNode } from '../../shared/types'
 import type { ConnectionStatus } from '../hooks/useForest'
 import type { TreeSwitchSignal } from '../lib/tree-switch'
+import { cardTitle } from '../lib/format'
 import {
   ACTIVE_NEW_QUICK_FILTER,
   filterNodes,
   isActiveNewQuickFilter,
+  setFilterFocusRoot,
   toggleActiveNewQuickFilter,
   type NodeFilterCounts,
   type NodeFilterState,
 } from '../lib/node-filter'
 import { FilterMenu } from './FilterMenu'
-import { FlowFilterToggle } from './FlowFilterToggle'
+import { FlowFilterToggle, AgentNotesToggle } from './FlowFilterToggle'
 import { TreeSwitcher } from './TreeSwitcher'
+import { SubtreeFocusChip } from './SubtreeFocusChip'
 
 interface TopBarProps {
   runtime: RuntimeInfo
@@ -75,7 +78,14 @@ export function TopBar({
     ? nodes.filter((node) => node.sessionId === selectedSessionId)
     : nodes
   const quickActive = isActiveNewQuickFilter(filter)
-  const quickCount = filterNodes(quickScope, ACTIVE_NEW_QUICK_FILTER).length
+  const quickCount = filterNodes(quickScope, {
+    ...ACTIVE_NEW_QUICK_FILTER,
+    hideAgentNotes: filter.hideAgentNotes,
+    ...(filter.focusRootId ? { focusRootId: filter.focusRootId } : {}),
+  }).length
+  const focusNode = selectedSessionId && filter.focusRootId
+    ? nodes.find((node) => node.id === filter.focusRootId)
+    : undefined
 
   return (
     <header className="topbar" aria-label="Primary navigation">
@@ -118,11 +128,18 @@ export function TopBar({
       <nav className="topbar__right" aria-label="Filters">
         {showFilter && (
           <div className="topbar-filter-group">
+            {focusNode && (
+              <SubtreeFocusChip
+                title={cardTitle(focusNode)}
+                onClear={() => onFilterChange(setFilterFocusRoot(filter, null))}
+              />
+            )}
             <FlowFilterToggle
               active={quickActive}
               count={quickCount}
               onToggle={() => onFilterChange(toggleActiveNewQuickFilter(filter))}
             />
+            <AgentNotesToggle filter={filter} onChange={onFilterChange} />
             <FilterMenu
               filter={filter}
               counts={filterCounts}
@@ -133,7 +150,7 @@ export function TopBar({
             />
           </div>
         )}
-        </nav>
-      </header>
+      </nav>
+    </header>
   )
 }

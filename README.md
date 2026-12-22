@@ -41,6 +41,7 @@ npm run dev:live
 ```sh
 npm run build
 npm start          # http://127.0.0.1:4318，同时提供 API 与构建后的前端
+npm run start:supervised  # 常驻守护：崩溃/退出后自动重启，日志在 .magichand/logs/
 ```
 
 需要临时从公网测试时，不要直接暴露本机 DSH。服务始终只 bind `127.0.0.1`，公网通过本机 nginx 反代或隧道进入；项目内置单管理员密码保护和公网使用说明，见 [公网测试](docs/public-testing.md)。
@@ -52,6 +53,7 @@ npm start          # http://127.0.0.1:4318，同时提供 API 与构建后的前
 - **Working 计时与最新反应**：运行中的 task 在卡片、手机卡片/索引、树胶囊、Activity 行和 Focus 里实时显示已工作时长（如 `2m 14s`）和距最近一次响应的时间（如 `last response 8s ago`）；assistant message、tool call、todo 更新都会刷新最近响应时间，悬停/Focus 可看到具体时钟时间。
 - **从任意节点 ＋ 添加子节点**：悬停卡片右下角的 `＋`（手机上每张卡片都有）会在该节点下方打开一个小输入框。`Enter` 或 **Thought** 添加自由想法节点（`kind: thought`，本地即时保存、不调用模型）；`⌘/Ctrl+Enter` 或 **Ask agent** 把它作为 agent note 交给模型处理。Focus 面板里也有 **Add child** 按钮。
 - **自由 mind map**：thought 节点可以连续添加、形成分支，树忙时也能加；之后在 Focus 里点 **Ask agent about this node**，或在下一次任务/note 触发时，agent 会看到整棵树的 outline 和该节点位置（祖先、兄弟、子节点、thought）。
+- **单次回复不会铺满地图 + 可折叠笔记组**：agent 用 `magic-notes` / `magic-expand` 时，带嵌套子项的 bullet 会渲染成可折叠的 group 卡片（默认展开，点击 `−` / `+N` 折叠或展开子笔记）；桌面和手机都支持按需 collapse / expand。每个任务最多生成 2 条 Agent Note（包含嵌套项和重试），超长列表保留在正文。`magic-expand` 每次最多展开 8 个想法，同一路径的溢出项合并为 `More thoughts (N)`。
 - **结果节点**：agent 把独立的表格用 `magic-table` 围栏标出，或者把重要的链接/导出文件用 `magic-link` 围栏或平台标准 `<interaction-json>` link 组件标出，应用解析后把它们提升为独立的 result node（旧的带 `<interaction-json>` 的结果会在启动时回填成节点）；表格节点在画布显示迷你表格、Focus 显示完整表格，链接节点点击直接在新标签页打开外部 URL，或在应用内打开/预览本地工作区文件。
 - **Reference 文件上传**：底部输入框支持点击回形针、拖拽或粘贴上传参考文件（图片、PDF、HTML、文本等，单文件最大 25 MB，每个任务最多 10 个）；文件保存在 `.magichand/references/<id>/`，随 task / note 一起持久化，卡片显示附件数量，Focus 显示 REFERENCES 列表并可点击预览；派发时 agent prompt 与 live tree board 都会带上参考文件路径。
 - **人类 note**：输入框切到 **Note**，或通过节点 `＋` 的 **Ask agent** 创建。它不会被当前 turn 卡住：优先复用空闲的继承 session，否则立即开一个带树上下文的 fork DSH session 并行读取；如果 agent 认为需要行动，回复会成为该 note 的 result；如果不需要，回复 `No action needed.`。
@@ -160,6 +162,9 @@ magichand-new/
 | `MAGICHAND_MODEL` | `deepseek-flash` | SDK `initialize.model` |
 | `MAGICHAND_EFFORT` | `high` | SDK `reasoningEffort` |
 | `MAGICHAND_MAX_FORK_SESSIONS` | `3` | 每棵树最多保留的并行 fork 会话数；超出的排队任务等空闲槽位释放后再派发 |
+| `MAGICHAND_MAX_SESSION_CONTEXT_TOKENS` | `120000` | 单会话上下文预算；超过后新任务转到 fresh compact session，不再 native fork 巨大历史（0 关闭） |
+| `MAGICHAND_SESSION_COLD_IDLE_MS` | `3600000` | 大上下文会话空闲超过该时长（ms）后按冷缓存轮换到 fresh compact session |
+| `MAGICHAND_SESSION_COLD_MIN_TOKENS` | `40000` | 只对超过该上下文大小的空闲会话触发冷缓存轮换 |
 | `MAGICHAND_WORKDIR` | API 进程 cwd | DSH session 的工作目录 |
 | `MAGICHAND_STORE_DIR` | `.magichand/` | 本地状态目录（demo/live 分文件保存） |
 | `MAGICHAND_AUTH_FILE` | `.magichand/auth.json` | 单管理员密码哈希文件 |

@@ -257,12 +257,19 @@ function tickLabel(ms: number, stepMs: number, spanMs: number): string {
  * Build the rows, time range, and evenly spaced ticks for the Gantt chart.
  * Pass a stable `now` while calling so tests and renders are deterministic.
  */
-export function buildGanttChart(nodes: TaskNode[], now = Date.now()): GanttChart {
+export interface GanttWindow { startMs: number; endMs: number }
+
+export function buildGanttChart(nodes: TaskNode[], now = Date.now(), range?: GanttWindow): GanttChart {
   const spans = nodes
     .map((node) => ganttSpan(node, now))
     .filter((span): span is GanttSpan => span !== null)
+    .filter(span => {
+      if (!range) return true
+      const from = span.waitStartMs ?? span.startMs
+      return from < range.endMs && (span.endMs > range.startMs || from >= range.startMs)
+    })
 
-  if (spans.length === 0) {
+  if (!range && spans.length === 0) {
     const stepMs = 30 * SECOND
     return {
       rows: [],
@@ -286,14 +293,13 @@ export function buildGanttChart(nodes: TaskNode[], now = Date.now()): GanttChart
     ),
   )
   const maxMs = Math.max(...spans.map((span) => span.endMs))
-  const rawSpan = Math.max(0, maxMs - minMs)
-  const stepMs = chooseStep(Math.max(rawSpan, GANTT_MIN_SPAN_MS))
-  const startMs = alignDown(minMs, stepMs)
-  let endMs = alignUp(maxMs, stepMs)
-  if (endMs <= startMs) endMs = startMs + stepMs
-  if ((endMs - startMs) / stepMs < 2) endMs = startMs + stepMs * 2
-  const intervals = Math.max(1, Math.round((endMs - startMs) / stepMs))
+  const rawSpan = range ? range.endMs - range.startMs : Math.max(0, maxMs - minMs)
+  const autoStep = chooseStep(Math.max(rawSpan, GANTT_MIN_SPAN_MS))
+  const startMs = range?.startMs ?? alignDown(minMs, autoStep)
+  const endMs = range?.endMs ?? Math.max(alignUp(maxMs, autoStep), startMs + autoStep * 2)
   const spanMs = endMs - startMs
+  const intervals = range ? 4 : Math.max(1, Math.round(spanMs / autoStep))
+  const stepMs = range ? spanMs / intervals : autoStep
 
   const ticks: GanttTick[] = []
   for (let index = 0; index <= intervals; index += 1) {
@@ -301,7 +307,7 @@ export function buildGanttChart(nodes: TaskNode[], now = Date.now()): GanttChart
     ticks.push({
       atMs,
       leftPct: index === 0 ? 0 : (index / intervals) * 100,
-      label: tickLabel(atMs, stepMs, spanMs),
+      label: range && spanMs > 365 * DAY ? new Date(atMs).toLocaleDateString() : tickLabel(atMs, stepMs, spanMs),
     })
   }
 

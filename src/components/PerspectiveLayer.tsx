@@ -18,6 +18,8 @@ interface PerspectiveLayerProps {
   scale: number
   onOpen: (node: TaskNode, rect: DOMRect) => void
   onInspect?: (node: TaskNode, rect: DOMRect) => void
+  onFocusSubtree?: (node: TaskNode) => void
+  focusRootId?: string | null
   onCreateChild: (parent: TaskNode, content: string, mode: NodeCreateMode) => Promise<boolean>
 }
 
@@ -36,6 +38,8 @@ export function PerspectiveLayer({
   scale,
   onOpen,
   onInspect,
+  onFocusSubtree,
+  focusRootId,
   onCreateChild,
 }: PerspectiveLayerProps) {
   const [hoveredId, setHoveredId] = useState<string | null>(null)
@@ -236,6 +240,8 @@ export function PerspectiveLayer({
             onLeave={handleLeave}
             onOpen={onOpen}
             onInspect={onInspect}
+            onFocusSubtree={onFocusSubtree}
+            subtreeRoot={Boolean(focusRootId) && node.id === focusRootId}
             onAdd={(targetNode) => {
               setAddingId((current) => (current === targetNode.id ? null : targetNode.id))
             }}
