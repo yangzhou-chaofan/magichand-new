@@ -79,3 +79,24 @@ describe('focus activity log', () => {
     expect(log[1]).toMatchObject({ label: 'Starting the task' })
   })
 })
+
+describe('focus activity reasons', () => {
+  it('keeps the agent reasoning as the why field', () => {
+    const reason = 'The server rejected stale SSE writes, so I will inspect the broadcaster.'
+    const log = focusActivityLog([
+      {
+        id: 'r1',
+        kind: 'tool',
+        name: 'read',
+        detail: '/repo/server/index.ts',
+        reason,
+        at: '2026-01-01T00:00:00.000Z',
+      },
+    ])
+    expect(log[0]).toMatchObject({
+      action: 'Reading',
+      target: 'index.ts',
+      reason,
+    })
+  })
+})

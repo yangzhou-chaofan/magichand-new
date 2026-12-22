@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { fileRawUrl, resolveFileLink } from '../lib/file-links'
 import { useModalDismiss } from '../hooks/useModalDismiss'
 import { CloseIcon } from './Icons'
+import { CsvTable } from './CsvTable'
 import { Markdown } from './Markdown'
 import '../file-preview.css'
 
@@ -16,12 +17,14 @@ interface FilePreviewEntry {
 interface FilePreviewData {
   path: string
   name: string
-  kind: 'directory' | 'markdown' | 'text' | 'image' | 'pdf' | 'binary'
+  kind: 'directory' | 'markdown' | 'csv' | 'text' | 'image' | 'pdf' | 'binary'
   size: number
   modifiedAt: string
   content?: string
   truncated?: boolean
   entries?: FilePreviewEntry[]
+  parent?: string
+  table?: { columns: string[]; rowCount: number; delimiter: string; truncated?: boolean }
   rawUrl: string
   downloadUrl: string
 }
@@ -56,12 +59,14 @@ export function FilePreviewDialog({ path, onClose }: FilePreviewDialogProps) {
   const [data, setData] = useState<FilePreviewData | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
+  const [dirFilter, setDirFilter] = useState('')
   const { closing, requestClose } = useModalDismiss(onClose)
   const cardRef = useRef<HTMLDivElement>(null)
   const previousFocus = useRef<HTMLElement | null>(null)
 
   useEffect(() => {
     setCurrentPath(path)
+    setDirFilter('')
   }, [path])
 
   useEffect(() => {
@@ -137,6 +142,10 @@ export function FilePreviewDialog({ path, onClose }: FilePreviewDialogProps) {
   const title = data?.name ?? fileNameFromPath(currentPath)
   const rawHref = data?.rawUrl ?? fileRawUrl(currentPath)
   const downloadHref = data?.downloadUrl ?? `${fileRawUrl(currentPath)}&download=1`
+  const directoryQuery = dirFilter.trim().toLowerCase()
+  const directoryEntries = (data?.entries ?? []).filter(
+    (entry) => !directoryQuery || entry.name.toLowerCase().includes(directoryQuery),
+  )
 
   return (
     <div className={`file-preview-layer${closing ? ' is-closing' : ''}`}>
@@ -189,7 +198,11 @@ export function FilePreviewDialog({ path, onClose }: FilePreviewDialogProps) {
           </div>
         </header>
 
-        <div className="file-preview-card__body">
+        <div
+          className={`file-preview-card__body${
+            data?.kind === 'csv' ? ' file-preview-card__body--table' : ''
+          }`}
+        >
           {loading ? (
             <p className="file-preview-state">Reading file…</p>
           ) : error ? (
@@ -199,28 +212,63 @@ export function FilePreviewDialog({ path, onClose }: FilePreviewDialogProps) {
             </div>
           ) : data?.kind === 'directory' ? (
             data.entries && data.entries.length > 0 ? (
-              <ul className="file-preview-entries">
-                {data.entries.map((entry) => (
-                  <li key={entry.path}>
+              <>
+                <div className="file-preview-dir-tools">
+                  {data.parent && (
                     <button
                       type="button"
-                      className="file-preview-entry"
-                      onClick={() => setCurrentPath(entry.path)}
+                      className="file-preview-dir-tool"
+                      onClick={() => {
+                        setDirFilter('')
+                        setCurrentPath(data.parent ?? '')
+                      }}
                     >
-                      <span className="file-preview-entry__name">
-                        {entry.kind === 'directory' ? '▸ ' : ''}
-                        {entry.name}
-                      </span>
-                      <span className="file-preview-entry__meta">
-                        {entry.kind === 'directory' ? 'folder' : formatFileSize(entry.size)}
-                      </span>
+                      ↑ Parent folder
                     </button>
-                  </li>
-                ))}
-              </ul>
+                  )}
+                  {data.entries.length > 8 && (
+                    <input
+                      className="file-preview-dir-filter"
+                      value={dirFilter}
+                      onChange={(event) => setDirFilter(event.target.value)}
+                      placeholder="Filter files…"
+                      aria-label="Filter files in this folder"
+                      spellCheck={false}
+                    />
+                  )}
+                </div>
+                {directoryEntries.length > 0 ? (
+                  <ul className="file-preview-entries">
+                    {directoryEntries.map((entry) => (
+                      <li key={entry.path}>
+                        <button
+                          type="button"
+                          className="file-preview-entry"
+                          onClick={() => {
+                            setDirFilter('')
+                            setCurrentPath(entry.path)
+                          }}
+                        >
+                          <span className="file-preview-entry__name">
+                            {entry.kind === 'directory' ? '▸ ' : ''}
+                            {entry.name}
+                          </span>
+                          <span className="file-preview-entry__meta">
+                            {entry.kind === 'directory' ? 'folder' : formatFileSize(entry.size)}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="file-preview-state">No files match “{dirFilter.trim()}”.</p>
+                )}
+              </>
             ) : (
               <p className="file-preview-state">This folder is empty.</p>
             )
+          ) : data?.kind === 'csv' ? (
+            <CsvTable path={data.path} truncated={Boolean(data.truncated || data.table?.truncated)} />
           ) : data?.kind === 'markdown' ? (
             <>
               {data.truncated && (

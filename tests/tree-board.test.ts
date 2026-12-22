@@ -109,4 +109,21 @@ describe('tree board', () => {
     expect(board).toContain('columns: Step | Owner')
     expect(board).toContain('build | neta')
   })
+
+  it('renders result links with their target', () => {
+    const link = node('link_1', {
+      kind: 'artifact',
+      status: 'done',
+      artifact: {
+        kind: 'link',
+        title: 'Dashboard preview',
+        url: '/workspace/exports/dashboard.html',
+        description: 'Open in browser',
+      },
+    })
+    const board = renderTreeBoard(session, [link])
+    expect(board).toContain('result link: Dashboard preview — /workspace/exports/dashboard.html')
+    expect(board).toContain('description: Open in browser')
+    expect(board).not.toContain('result table')
+  })
 })

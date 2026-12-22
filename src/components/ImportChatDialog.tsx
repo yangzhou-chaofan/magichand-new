@@ -12,6 +12,7 @@ import '../cohub-import.css'
 
 interface ImportChatDialogProps {
   onClose: () => void
+  onImport: (chat: string) => Promise<ImportSessionResponse>
   onImported: (session: SessionRecord) => void
   /** Prefilled Cohub link or chat id when opened by pasting into the composer. */
   initialQuery?: string
@@ -33,7 +34,7 @@ function formatWhen(value?: string | null): string {
  * One-click import: pick a recent Cohub chat (or paste its link) and create a
  * new Magic Hand tree whose main chat is a safe fork of that conversation.
  */
-export function ImportChatDialog({ onClose, onImported, initialQuery = '' }: ImportChatDialogProps) {
+export function ImportChatDialog({ onClose, onImport, onImported, initialQuery = '' }: ImportChatDialogProps) {
   const [sessions, setSessions] = useState<ExternalChatSummary[] | null>(null)
   const [supported, setSupported] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -91,16 +92,7 @@ export function ImportChatDialog({ onClose, onImported, initialQuery = '' }: Imp
     setSubmitting(true)
     setSubmitError(null)
     try {
-      const response = await fetch('/api/sessions/import', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ chat: target }),
-      })
-      if (!response.ok) {
-        const body = (await response.json().catch(() => null)) as { error?: string } | null
-        throw new Error(body?.error ?? `Import failed (HTTP ${response.status}).`)
-      }
-      const reply = (await response.json()) as ImportSessionResponse
+      const reply = await onImport(target)
       onImported(reply.session)
       requestClose()
     } catch (error) {

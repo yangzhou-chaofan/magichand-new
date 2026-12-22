@@ -52,18 +52,20 @@ npm start          # http://127.0.0.1:4318，同时提供 API 与构建后的前
 - **Working 计时与最新反应**：运行中的 task 在卡片、手机卡片/索引、树胶囊、Activity 行和 Focus 里实时显示已工作时长（如 `2m 14s`）和距最近一次响应的时间（如 `last response 8s ago`）；assistant message、tool call、todo 更新都会刷新最近响应时间，悬停/Focus 可看到具体时钟时间。
 - **从任意节点 ＋ 添加子节点**：悬停卡片右下角的 `＋`（手机上每张卡片都有）会在该节点下方打开一个小输入框。`Enter` 或 **Thought** 添加自由想法节点（`kind: thought`，本地即时保存、不调用模型）；`⌘/Ctrl+Enter` 或 **Ask agent** 把它作为 agent note 交给模型处理。Focus 面板里也有 **Add child** 按钮。
 - **自由 mind map**：thought 节点可以连续添加、形成分支，树忙时也能加；之后在 Focus 里点 **Ask agent about this node**，或在下一次任务/note 触发时，agent 会看到整棵树的 outline 和该节点位置（祖先、兄弟、子节点、thought）。
-- **结果节点**：agent 把独立的表格用 `magic-table` 围栏标出，应用解析后把它提升为独立的 result node；画布卡片显示迷你表格，Focus 显示完整表格。
+- **结果节点**：agent 把独立的表格用 `magic-table` 围栏标出，或者把重要的链接/导出文件用 `magic-link` 围栏或平台标准 `<interaction-json>` link 组件标出，应用解析后把它们提升为独立的 result node（旧的带 `<interaction-json>` 的结果会在启动时回填成节点）；表格节点在画布显示迷你表格、Focus 显示完整表格，链接节点点击直接在新标签页打开外部 URL，或在应用内打开/预览本地工作区文件。
+- **Reference 文件上传**：底部输入框支持点击回形针、拖拽或粘贴上传参考文件（图片、PDF、HTML、文本等，单文件最大 25 MB，每个任务最多 10 个）；文件保存在 `.magichand/references/<id>/`，随 task / note 一起持久化，卡片显示附件数量，Focus 显示 REFERENCES 列表并可点击预览；派发时 agent prompt 与 live tree board 都会带上参考文件路径。
 - **人类 note**：输入框切到 **Note**，或通过节点 `＋` 的 **Ask agent** 创建。它不会被当前 turn 卡住：优先复用空闲的继承 session，否则立即开一个带树上下文的 fork DSH session 并行读取；如果 agent 认为需要行动，回复会成为该 note 的 result；如果不需要，回复 `No action needed.`。
 - **连续输入 / 并行继承 session**：树里有任务运行时，Continue、Note、节点 `＋` 的 Ask agent 仍然可用，不阻塞下一条 request。执行时若首选 DSH session 正忙（或重启后不可恢复），自动新建继承足够上下文的 fork session：prompt 包含完整 tree outline/路径、近期完成节点的 outcome/result、当前 active tasks 列表，并要求 agent 先判断能否安全并行（有冲突就不做冲突修改并说明需要等待什么）。fork session 建立后，后续节点直接复用该对话历史，不再每轮重复注入整棵树；节点卡片以 `⇢` 标记、Focus 显示 `Parallel session`；同一棵树的所有分支仍共享同一 UI 树和 `parentId` 结构。Cohub bridge 另外会把每棵树的状态实时写到 `.magichand/boards/<tree>.md`（Live tree board），并在首个 fork prompt 里给出路径，方便并行 task 读取最新进度和部分结果。
 - **重启不 fail task、自动续跑**：服务优雅停止或意外崩溃时，正在运行的任务会保存为「等待继续」的排队状态，不会被标成失败或取消；重启后自动续跑。续跑优先复用原 DSH session（启动时已 `session/resume`），原 session 不可用时自动 fork 并带上树上下文、已保存的部分输出、最近 activity 和 todo 状态；已完成或真正失败的任务不受影响。历史遗留的 interrupted 节点在 Focus 里提供 **Continue interrupted task**（`POST /api/nodes/:id/continue`），从保存的进度继续而不是从头重跑；归档树里的排队/中断任务保持暂停，恢复归档后继续。恢复前后同一节点可再次派发（Re-evaluate / Continue / Retry 不会被旧的去重锁卡住）。
 - **树位置上下文**：note 以及包含 thought / 分支的普通任务会带 `[Magic Hand project map]` 前导，包含完整树 outline（`◆` 标出当前节点）和 root → … → 当前节点的路径；agent 据此判断用户想做什么。
 - **Continue** 继承当前树的 DSH session；从底部输入框新建的普通任务默认指向最近一个 task / note / thought（结果节点不改变对话链）。
 - **New tree** 创建新的 DSH session 和新的树根。
+- **项目切换快捷键**：`⌘/Ctrl + ↑/↓` 在活动树之间循环切换（首尾循环，输入框和弹窗内不抢占）；切换时顶部树下拉会短暂出现并沿切换方向上下滑动过渡。
 - **Forest** 胶囊回到森林索引：相机飞向中部，只保留树根胶囊；点任意树根再展开。
 - **Archive / Restore 任意树**：森林索引的树胶囊、树切换菜单、手机端索引行和当前树标题旁都可以直接把任意一棵树归档。归档不删除节点，归档后的树从森林、Activity、Mindmap 和统计中隐藏；正在运行的 turn 会在后台跑完，排队中的节点暂停。顶栏 **Archived**（手机端在森林索引里）可查看已归档树并随时 **Restore**，排队节点会恢复调度。
 - **重命名树**：森林索引的树胶囊、树切换菜单、手机端索引行、当前树标题旁和 Archived 列表都可以打开重命名对话框（`PATCH /api/sessions/:id`）；只修改树标签，保留节点、DSH session 和上下文，最长 120 字符并自动去除 Markdown。
 - **Focus**：点击卡片从原矩形弹到 `940×559` 阅读面板，画布 `blur(34px) / opacity(.4)`。prompt 和 result 现在用 GFM Markdown 渲染（粗体、列表、代码、链接、表格）；note 的 prompt/response 分栏标识。Focus 不再带插画背景，改为全宽纸面阅读列。Esc / 背景 / ✕ 关闭。
-- **文件链接预览**：Markdown 里的本地文件链接（如 `/workspace/...`、`docs/guide.md`）点击后在应用内打开预览面板，不再落到 SPA 首页；支持 Markdown、文本/代码、图片、PDF 和目录列表，带 Raw / Download 入口，外部链接仍在新标签页打开。服务端只读取允许的根目录（默认 `MAGICHAND_WORKDIR`，嵌套在 `/workspace` 下时自动加入 `/workspace`，可用 `MAGICHAND_FILE_ROOTS` 追加），拒绝越界路径与逃逸符号链接。
+- **文件链接预览**：Markdown 里的本地文件链接（如 `/workspace/...`、`docs/guide.md`）点击后在应用内打开预览面板，不再落到 SPA 首页；支持 Markdown、CSV/TSV 表格、文本/代码、图片、PDF 和目录列表，带 Raw / Download 入口，外部链接仍在新标签页打开。CSV/TSV 会按表头以可搜索、可排序、分页的表格展示（最多解析前 20 MB 并提示截断）；目录浏览支持返回上级文件夹和按文件名过滤。服务端只读取允许的根目录（默认 `MAGICHAND_WORKDIR`，嵌套在 `/workspace` 下时自动加入 `/workspace`，可用 `MAGICHAND_FILE_ROOTS` 追加），拒绝越界路径与逃逸符号链接。
 - **排版与整体缩放**：字号与主题入口集中在 Runtime 面板：APPEARANCE 区域可在 System / Day / Night 之间切换（跟随系统或固定日/夜配色），TEXT SIZE 提供带滑杆的调节，支持 70%–200% 缩放并保存在 localStorage。缩放会同时放大字号以及对应界面：卡片、画布节点间距/连线、session 胶囊、Focus 面板与 rail、输入框、菜单和手机列表（大字时自动单列）；卡面和 Focus 保留低对比纸面色及状态层。
 - 顶栏 **Activity** 显示全森林 in-flight 数量；活动面板跨树列出正在运行 / 排队的任务和最近结果，点击任一任务切换到对应树。
 - 滚轮与拖动画布可平移；桌面树在 ≤900px 时退化为手机列表（和参考页一样，不在手机上画树）。
@@ -99,7 +101,7 @@ DshBridge ── stdio, newline-delimited JSON-RPC ──► dsh --profile sdk
 
 - demo 模式使用 `server/demo-runtime.ts`，不启动 DSH、不发模型请求。
 - live 模式使用真实 SDK 的 `session/prompt`、`session/resume` 和 `session.event`；`todo/write` 与 `tool/call` 会回填到任务节点。
-- DSH SDK profile 启动时加载 [`server/map-protocol.yml`](server/map-protocol.yml)：要求 agent 在回答末尾附 `magic-meta`（intent / outcome），并把独立结果表放进 `magic-table` 围栏。应用解析后剥离元数据、写入摘要字段，并把表提升为 result node。
+- DSH SDK profile 启动时加载 [`server/map-protocol.yml`](server/map-protocol.yml)：要求 agent 在回答末尾附 `magic-meta`（intent / outcome），把独立结果表放进 `magic-table` 围栏，把重要链接或导出文件放进 `magic-link` 围栏。应用解析后剥离元数据、写入摘要字段，并把表格和链接提升为 result node。
 - SSE 在每次状态变化时推送完整 `ForestState`（当前规模很小，先保证实现简单、状态一致）。
 
 详细的 UI/motion 拆解见 [`docs/ui-teardown.md`](docs/ui-teardown.md)，DSH 协议与事件折叠见 [`docs/dsh-bridge.md`](docs/dsh-bridge.md)，公网测试步骤见 [`docs/public-testing.md`](docs/public-testing.md)，接入任意新 agent 平台的通用清单见 [`docs/platform-integration.md`](docs/platform-integration.md)。
@@ -138,7 +140,7 @@ magichand-new/
 │   ├── tree-context.ts    tree outline + node-position + parallel prompt context
 │   ├── tree-board.ts      shared live tree board snapshot per session
 │   ├── dispatch-plan.ts   choose inherited vs forked DSH session per node
-│   ├── map-protocol.ts    magic-meta / magic-table parsing
+│   ├── map-protocol.ts    magic-meta / magic-table / magic-link parsing
 │   ├── demo-runtime.ts    simulated task execution
 │   └── demo-seed.ts       three-tree demo forest
 ├── shared/                types + title derivation

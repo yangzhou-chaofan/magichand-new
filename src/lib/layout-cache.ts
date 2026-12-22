@@ -28,7 +28,7 @@ export function createBloomLayoutCache(limit = 4): BloomLayoutCache {
       const normalizedSize = normalizeCardSizeRange(cardSize)
       let key = `${normalizedDensity}|${cardSizeRangeKey(normalizedSize)}`
       for (const node of nodes) {
-        key += `\u0000${node.id}\u0001${node.parentId ?? ''}`
+        key += `\u0000${node.id}\u0001${node.parentId ?? ''}\u0001${node.kind ?? ''}\u0001${node.author ?? ''}`
       }
       const cached = entries.get(key)
       if (cached) {

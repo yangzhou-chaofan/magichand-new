@@ -17,6 +17,7 @@ interface PerspectiveLayerProps {
   layout: PerspectiveLayout
   scale: number
   onOpen: (node: TaskNode, rect: DOMRect) => void
+  onInspect?: (node: TaskNode, rect: DOMRect) => void
   onCreateChild: (parent: TaskNode, content: string, mode: NodeCreateMode) => Promise<boolean>
 }
 
@@ -34,6 +35,7 @@ export function PerspectiveLayer({
   layout,
   scale,
   onOpen,
+  onInspect,
   onCreateChild,
 }: PerspectiveLayerProps) {
   const [hoveredId, setHoveredId] = useState<string | null>(null)
@@ -233,6 +235,7 @@ export function PerspectiveLayer({
             onHover={setHoveredId}
             onLeave={handleLeave}
             onOpen={onOpen}
+            onInspect={onInspect}
             onAdd={(targetNode) => {
               setAddingId((current) => (current === targetNode.id ? null : targetNode.id))
             }}

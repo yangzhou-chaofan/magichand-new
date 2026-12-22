@@ -109,7 +109,11 @@ function ActivityRow({
     node.status === 'running'
       ? `, working ${formatWorkingTime(workingMs)}, last response ${formatResponseAge(responseAge)}`
       : ''
-  const statusText = artifact ? 'Table' : statusLabel(node.status)
+  const statusText = artifact
+    ? artifact.kind === 'link'
+      ? 'Link'
+      : 'Table'
+    : statusLabel(node.status)
 
   const progress = taskProgress(node)
   const lastActivity = node.activity.at(-1)
@@ -123,6 +127,7 @@ function ActivityRow({
     node.status === 'running' && !progress.hasPlan
       ? activityTrail(node.activity, { limit: 3, excludeLatest: true })
       : []
+  const currentReason = node.status === 'running' ? lastActivity?.reason : undefined
   const progressTag = active
     ? progress.hasPlan
       ? `${progress.completed}/${progress.total} steps`
@@ -141,7 +146,9 @@ function ActivityRow({
         ? 'LIVE'
         : 'QUEUE'
     : preview.label
-  const activityAria = currentSummary ? `. ${activityLabel(currentSummary)}` : ''
+  const activityAria = currentSummary
+    ? `. ${activityLabel(currentSummary)}${currentReason ? `, why: ${currentReason}` : ''}`
+    : ''
 
   return (
     <button
@@ -173,6 +180,12 @@ function ActivityRow({
             <span className="activity-row__now-action">{currentSummary.action}</span>
             {currentSummary.target && (
               <span className="activity-row__now-target">{currentSummary.target}</span>
+            )}
+            {currentReason && (
+              <span className="activity-row__now-why" title={currentReason}>
+                <span className="activity-row__now-why-tag">why</span>
+                {currentReason}
+              </span>
             )}
           </span>
         </span>

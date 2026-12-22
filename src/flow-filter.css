@@ -260,3 +260,38 @@
 .mobile-node-filter-empty {
   animation: flow-filter-empty-in 0.26s ease backwards;
 }
+
+/* Count badge and toggle micro-transitions. */
+.flow-filter-toggle__thumb {
+  transition: transform 0.22s var(--archive-ease);
+}
+
+.flow-filter-toggle__count {
+  animation: filter-count-pop 0.22s var(--archive-ease) both;
+}
+
+.flow-filter-toggle.is-active {
+  border-color: rgb(var(--node-ink) / 0.3);
+}
+
+@keyframes filter-count-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.72);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flow-filter-toggle__thumb,
+  .flow-filter-toggle__track {
+    transition: none;
+  }
+
+  .flow-filter-toggle__count {
+    animation: none;
+  }
+}

@@ -33,7 +33,9 @@ export function FlowFilterToggle({
       <span className="flow-filter-toggle__track" aria-hidden="true">
         <span className="flow-filter-toggle__thumb" />
       </span>
-      <span className="flow-filter-toggle__count">{count}</span>
+      <span key={count} className="flow-filter-toggle__count">
+        {count}
+      </span>
     </button>
   )
 }

@@ -6,6 +6,8 @@ export interface FocusActivityItem {
   at: string
   action: string
   target?: string
+  /** Why the agent took this step, from its reasoning or active plan item. */
+  reason?: string
   /** Human-readable label shown in Focus, e.g. "Running tests". */
   label: string
   /** How many consecutive identical steps this entry represents. */
@@ -41,6 +43,7 @@ export function focusActivityLog(activity: TaskActivity[], limit = 8): FocusActi
         at: entry.at,
         action: summary.action,
         target: summary.target,
+        ...(entry.reason ? { reason: entry.reason } : {}),
         label: activityLabel(summary),
         count,
       })

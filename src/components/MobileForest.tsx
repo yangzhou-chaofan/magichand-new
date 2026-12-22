@@ -11,6 +11,7 @@ import {
 } from '../lib/format'
 import { stripMarkdown } from '../../shared/title'
 import { hasUnreadResult } from '../lib/read-state'
+import { linkArtifactOf } from '../lib/artifacts'
 import {
   ACTIVE_NEW_QUICK_FILTER,
   countNodeFilters,
@@ -46,6 +47,7 @@ interface MobileForestProps {
   selectedSessionId: string | null
   onSelectSession: (sessionId: string | null) => void
   onOpenTask: (node: TaskNode, rect: DOMRect) => void
+  onInspectTask?: (node: TaskNode, rect: DOMRect) => void
   onActivity: () => void
   onMindmap: () => void
   onCreateChild: (parent: TaskNode, content: string, mode: NodeCreateMode) => Promise<boolean>
@@ -69,6 +71,7 @@ export function MobileForest({
   selectedSessionId,
   onSelectSession,
   onOpenTask,
+  onInspectTask,
   onActivity,
   onMindmap,
   onCreateChild,
@@ -167,21 +170,27 @@ export function MobileForest({
 
   const renderCard = (node: TaskNode, order = 0) => {
     const index = indexById.get(node.id) ?? 0
+    const linkArtifact = linkArtifactOf(node)
     return (
       <div
         key={node.id}
-        className={`mobile-task-row ${addingId === node.id ? 'is-adding' : ''}`}
+        className={`mobile-task-row ${addingId === node.id ? 'is-adding' : ''}${
+          linkArtifact ? ' has-inspect' : ''
+        }`}
         style={{ '--row-order': Math.min(order, 10) } as CSSProperties}
       >
         <div className="mobile-task-main">
           <button
             type="button"
-            className={`mobile-task status-${node.status} node-kind-${node.kind ?? 'task'} ${
+            className={`mobile-task status-${node.status} node-kind-${node.kind ?? 'task'} node-author-${node.author ?? 'human'} ${
               hasUnreadResult(node) ? 'has-unread-result' : ''
             }`}
             data-task-id={node.id}
+            data-node-author={node.author ?? 'human'}
             data-unread-result={hasUnreadResult(node) ? 'true' : undefined}
-            aria-label={`${node.title}${hasUnreadResult(node) ? ', unread result' : ''}, open details.`}
+            aria-label={`${node.title}${hasUnreadResult(node) ? ', unread result' : ''}, ${
+              linkArtifact ? 'open link' : 'open details'
+            }.`}
             onClick={(event) => {
               const plate = event.currentTarget.querySelector('.mobile-task__plate')
               if (plate) onOpenTask(node, plate.getBoundingClientRect())
@@ -229,21 +238,44 @@ export function MobileForest({
               )}
               <span>
                 {node.kind === 'artifact'
-                  ? 'result node'
+                  ? node.artifact?.kind === 'link'
+                    ? 'result link'
+                    : 'result node'
                   : node.kind === 'thought'
                     ? node.parentId
                       ? '↳ free thought'
                       : 'free thought'
                     : node.kind === 'note'
-                      ? node.parentId
-                        ? '↳ human note'
-                        : 'human note'
+                      ? node.author === 'agent'
+                        ? node.parentId
+                          ? '↳ printed note'
+                          : 'printed note'
+                        : node.parentId
+                          ? '↳ human note'
+                          : 'human note'
                       : node.parentId
                         ? '↳ child task'
                         : 'root task'}
               </span>
             </span>
           </button>
+          {linkArtifact && onInspectTask && (
+            <button
+              type="button"
+              className="mobile-task__inspect"
+              aria-label={`Open details for link node ${node.title}`}
+              title="Node details"
+              onClick={(event) => {
+                event.stopPropagation()
+                const plate = event.currentTarget
+                  .closest('.mobile-task-main')
+                  ?.querySelector<HTMLElement>('.mobile-task__plate')
+                onInspectTask(node, plate?.getBoundingClientRect() ?? event.currentTarget.getBoundingClientRect())
+              }}
+            >
+              ⋯
+            </button>
+          )}
           <button
             type="button"
             className="mobile-task__add"

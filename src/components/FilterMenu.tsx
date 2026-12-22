@@ -40,12 +40,34 @@ export function FilterMenu({
   className,
 }: FilterMenuProps) {
   const [open, setOpen] = useState(false)
+  const [mounted, setMounted] = useState(false)
+  const [closing, setClosing] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const menuId = useId()
   const active = isNodeFilterActive(filter)
   const ruleCount = activeNodeFilterRuleCount(filter)
   const summary = `${visibleCount} of ${totalCount} ${totalCount === 1 ? 'node' : 'nodes'} shown`
+
+  useEffect(() => {
+    if (open) {
+      setMounted(true)
+      setClosing(false)
+      return
+    }
+    if (!mounted) return
+    setClosing(true)
+    const reduced =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const timer = window.setTimeout(() => {
+      setMounted(false)
+      setClosing(false)
+    }, reduced ? 0 : 140)
+    return () => window.clearTimeout(timer)
+  }, [open, mounted])
+
   useEffect(() => {
     if (!open) return
     const onPointerDown = (event: PointerEvent) => {
@@ -88,7 +110,11 @@ export function FilterMenu({
       >
         <FilterIcon size={13} />
         <span className="filter-menu__trigger-label">Filter</span>
-        {active && <span className="filter-menu__trigger-badge">{ruleCount}</span>}
+        {active && (
+          <span key={ruleCount} className="filter-menu__trigger-badge">
+            {ruleCount}
+          </span>
+        )}
         <svg
           className="filter-menu__chevron"
           width="10"
@@ -105,17 +131,22 @@ export function FilterMenu({
         </svg>
       </button>
 
-      {open && (
+      {mounted && (
         <div
-          className="filter-menu__menu"
+          className={`filter-menu__menu${closing ? ' is-closing' : ''}`}
           id={menuId}
           role="dialog"
           aria-label="Filter nodes"
+          aria-hidden={closing || undefined}
         >
           <header className="filter-menu__head">
             <div>
               <div className="filter-menu__title">Filter nodes</div>
-              <div className="filter-menu__summary">{summary}</div>
+              <div className="filter-menu__summary">
+                <span key={summary} className="filter-menu__summary-text">
+                  {summary}
+                </span>
+              </div>
             </div>
             <button
               type="button"

@@ -79,6 +79,9 @@ export function GanttPanel({
 }: GanttPanelProps) {
   const { closing, requestClose } = useModalDismiss(onClose)
   const cardRef = useRef<HTMLElement>(null)
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const followBottomRef = useRef(true)
+  const initialScrollRef = useRef(false)
   const previousFocus = useRef<HTMLElement | null>(null)
   /** Captured panel rect before a fullscreen toggle, animated back via FLIP. */
   const flipFrom = useRef<{ rect: DOMRect; radius: string } | null>(null)
@@ -257,6 +260,32 @@ export function GanttPanel({
       observer?.disconnect()
     }
   }, [fullscreen])
+
+  // The schedule opens at the latest row (bottom) so active or recently
+  // finished work is visible first. While the user stays at the bottom, new
+  // rows and fullscreen resizes keep following it; scrolling up releases it.
+  useLayoutEffect(() => {
+    const scroll = scrollRef.current
+    if (!scroll) return
+    if (chart.rows.length === 0) {
+      initialScrollRef.current = false
+      return
+    }
+    if (!initialScrollRef.current) {
+      initialScrollRef.current = true
+      followBottomRef.current = true
+      scroll.scrollTop = scroll.scrollHeight
+      return
+    }
+    if (followBottomRef.current) scroll.scrollTop = scroll.scrollHeight
+  }, [chart.rows.length, fullscreen])
+
+  const handleScroll = useCallback(() => {
+    const scroll = scrollRef.current
+    if (!scroll) return
+    const distance = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight
+    followBottomRef.current = distance <= 24
+  }, [])
 
   const focusNode = useCallback(
     (node: TaskNode) => {
@@ -485,10 +514,12 @@ export function GanttPanel({
             </div>
           ) : (
             <div
+              ref={scrollRef}
               className="gantt-scroll"
               role="region"
               aria-label="Gantt timeline"
               tabIndex={0}
+              onScroll={handleScroll}
             >
               <div
                 className="gantt-grid"

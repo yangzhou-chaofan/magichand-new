@@ -148,12 +148,13 @@ describe('bloom timing and geometry', () => {
 })
 
 describe('focus target rect', () => {
-  it('matches the 940 × 559 figure at 1440 × 900', () => {
+  it('opens a large reading pane at 1440 × 900', () => {
     const rect = focusTargetRect(1440, 900)
-    expect(rect.width).toBe(940)
-    expect(rect.height).toBeCloseTo(559, 0)
-    expect(rect.left).toBe(250)
-    expect(rect.top).toBeGreaterThan(150)
+    expect(rect.width).toBe(1120)
+    expect(rect.height).toBeCloseTo(1120 / 1.55, 0)
+    expect(rect.left).toBe(160)
+    expect(rect.top).toBeGreaterThanOrEqual(92)
+    expect(rect.top + rect.height).toBeLessThan(900 - 60)
   })
 
   it('grows the panel with the UI scale while staying inside the viewport', () => {
@@ -161,7 +162,7 @@ describe('focus target rect', () => {
     const large = focusTargetRect(1440, 900, 2)
     expect(large.width).toBeGreaterThan(base.width)
     expect(large.height).toBeGreaterThan(base.height)
-    expect(large.width).toBeLessThanOrEqual(1440 - 112)
+    expect(large.width).toBeLessThanOrEqual(1440 - 72)
     expect(large.left).toBeGreaterThanOrEqual(0)
   })
 

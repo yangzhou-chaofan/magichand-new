@@ -19,7 +19,7 @@ Magic Hand TaskNode       ⇄  这个 DSH session 里的一次 prompt
 
 这个映射来自 DSH 的直接能力：`session/prompt` 对同一个 `sessionId` 追加后续输入，而 SDK 服务器会在第一次使用未知 `sessionId` 时创建 session。DSH 的 `session.title` 事件有标题信息，但本仓库目前用用户首次 prompt 派生稳定的 UI 标题，不跟随模型生成的标题变化。
 
-Magic Hand 在启动 SDK profile 时通过 `--patch server/map-protocol.yml` 叠加一个系统提示补丁：每轮回答末尾附 `magic-meta`（`intent` / `outcome`），独立结果表用 `magic-table` 围栏标记。桥接层只把事件交给上层；`server/index.ts` 解析回答、剥离元数据，并把表格提升为 result node。这个补丁不改动 DSH 自身数据格式，模型仍然正常回复。
+Magic Hand 在启动 SDK profile 时通过 `--patch server/map-protocol.yml` 叠加一个系统提示补丁：每轮回答末尾附 `magic-meta`（`intent` / `outcome`），独立结果表用 `magic-table` 围栏标记，重要链接/导出文件用 `magic-link` 围栏标记。桥接层只把事件交给上层；`server/index.ts` 解析回答、剥离元数据，并把表格和链接提升为 result node。这个补丁不改动 DSH 自身数据格式，模型仍然正常回复。
 
 ## 2. 启动方式
 

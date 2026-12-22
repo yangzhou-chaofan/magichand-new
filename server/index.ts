@@ -6,7 +6,9 @@ import type {
   ApprovalRequest,
   CreateNodeResponse,
   CreateNoteResponse,
+  CreateSessionResponse,
   CreateTaskResponse,
+  DeleteNodeResponse,
   ExternalChatList,
   ImportSessionResponse,
   NodeCreateMode,
@@ -30,11 +32,14 @@ import {
   fileKindFor,
   rawContentType,
   readFilePreview,
+  readCsvTablePage,
   resolveWorkspaceFile,
 } from './files'
 import { parseMapResult } from './map-protocol'
 import { readCohubIdentity } from './cohub-identity'
 import { normalizeCohubChatRef } from './cohub-import'
+import { MAX_REFERENCE_BYTES, referencesDir, sanitizeReferences, saveReference } from './references'
+import { SseBroadcaster } from './sse-broadcast'
 import { defaultContextHelper, readContextCommand } from './context-command'
 import { buildNodeContext } from './node-context'
 import {
@@ -83,6 +88,9 @@ const MAX_FORK_SESSIONS = (() => {
 
 let accessGate: AccessGate
 let store: ForestStore
+const sseClients = new SseBroadcaster(
+  () => `event: state\ndata: ${JSON.stringify(store.state)}\n\n`,
+)
 let bridge: DshBridge | null = null
 let demo: DemoRuntime | null = null
 const activeByDshSession = new Map<string, string>()
@@ -94,7 +102,6 @@ const activeByDshSession = new Map<string, string>()
  */
 const detachedDshSessions = new Set<string>()
 const unavailableDshSessions = new Set<string>()
-const sseClients = new Set<Response>()
 const dispatchingNodes = new Set<string>()
 let queuePumpScheduled = false
 let shuttingDown = false
@@ -135,21 +142,13 @@ function scheduleBoardSync(): void {
 }
 
 function broadcast(): void {
-  const payload = `event: state\ndata: ${JSON.stringify(store.state)}\n\n`
-  for (const client of sseClients) {
-    try {
-      client.write(payload)
-    } catch {
-      sseClients.delete(client)
-    }
-  }
+  sseClients.schedule()
   scheduleBoardSync()
   scheduleQueuePump()
 }
 
 function addSseClient(response: Response): void {
   sseClients.add(response)
-  response.write(`event: state\ndata: ${JSON.stringify(store.state)}\n\n`)
 }
 
 function scheduleQueuePump(): void {
@@ -203,6 +202,12 @@ function completeWithResult(node: TaskNode, raw: string, finishReason: string): 
     ...(parsed.outcome ? { outcome: parsed.outcome } : {}),
   })
   if (parsed.artifacts.length > 0) store.addArtifacts(node.id, parsed.artifacts)
+  if (parsed.notes && parsed.notes.length > 0) {
+    store.addPrintedNotes(node.id, parsed.notes)
+  }
+  if (parsed.expansions && parsed.expansions.length > 0) {
+    store.applyTreeExpansions(parsed.expansions)
+  }
 }
 
 function extractText(content: unknown): string {
@@ -248,12 +253,13 @@ function describeCall(rawArguments: string): string {
   return clip(rawArguments ?? '', 120)
 }
 
-function toolActivity(callId: string, name: string, detail: string): TaskActivity {
+function toolActivity(callId: string, name: string, detail: string, reason?: string): TaskActivity {
   return {
     id: callId || `call-${Date.now()}-${Math.random().toString(16).slice(2, 7)}`,
     kind: 'tool',
     name,
     detail,
+    ...(reason ? { reason } : {}),
     at: new Date().toISOString(),
   }
 }
@@ -350,12 +356,18 @@ function handleDshEvent(sessionId: string, event: any): void {
     case 'tool/call': {
       markRunning()
       const name = String(data?.name ?? 'tool')
+      const current = store.nodeById(node.id)
+      const explicitReason =
+        typeof data?.reason === 'string' ? clip(data.reason.replace(/\s+/g, ' ').trim(), 600) : ''
+      const activeTodo = current?.todos.find((todo) => todo.status === 'in_progress')?.content
+      const reason =
+        explicitReason || (activeTodo ? `Plan: ${clip(activeTodo.replace(/\s+/g, ' ').trim(), 220)}` : '')
       const entry = toolActivity(
         String(data?.callId ?? ''),
         name,
         describeCall(String(data?.arguments ?? '')),
+        reason || undefined,
       )
-      const current = store.nodeById(node.id)
       store.updateNode(node.id, {
         activity: [...(current?.activity ?? []), entry].slice(-40),
         lastResponseAt: entry.at,
@@ -864,21 +876,22 @@ function createApp(): express.Express {
     })
     addSseClient(response)
     const heartbeat = setInterval(() => {
-      try {
-        response.write(': keep-alive\n\n')
-      } catch {
-        // close handler cleans up
-      }
+      sseClients.ping(response)
     }, 15_000)
     request.on('close', () => {
       clearInterval(heartbeat)
-      sseClients.delete(response)
+      sseClients.remove(response)
     })
   })
 
   app.post('/api/tasks', (request, response, next) => {
     try {
-      const body = request.body as { prompt?: unknown; mode?: unknown; sessionId?: unknown }
+      const body = request.body as {
+        prompt?: unknown
+        mode?: unknown
+        sessionId?: unknown
+        references?: unknown
+      }
       const prompt = typeof body.prompt === 'string' ? body.prompt : ''
       const mode = body.mode === 'new' ? 'new' : body.mode === 'inherit' ? 'inherit' : null
       if (!mode) throw new HttpError(400, 'mode must be "inherit" or "new".')
@@ -886,7 +899,13 @@ function createApp(): express.Express {
       if (store.state.runtime.mode === 'live' && !bridge?.isReady) {
         throw new HttpError(503, 'The local DSH runtime is offline. Restart the local API and retry.')
       }
-      const { session, node } = store.createTask({ prompt, mode, sessionId })
+      const references = sanitizeReferences(body.references, STORE_DIR)
+      const { session, node } = store.createTask({
+        prompt,
+        mode,
+        sessionId,
+        ...(references.length > 0 ? { references } : {}),
+      })
       const reply: CreateTaskResponse = { session, node, state: store.state }
       response.status(201).json(reply)
 
@@ -898,12 +917,23 @@ function createApp(): express.Express {
 
   app.post('/api/notes', (request, response, next) => {
     try {
-      const body = request.body as { sessionId?: unknown; content?: unknown; parentId?: unknown }
+      const body = request.body as {
+        sessionId?: unknown
+        content?: unknown
+        parentId?: unknown
+        references?: unknown
+      }
       const sessionId = typeof body.sessionId === 'string' ? body.sessionId : ''
       const content = typeof body.content === 'string' ? body.content : ''
       const parentId = typeof body.parentId === 'string' ? body.parentId : undefined
       if (!sessionId) throw new HttpError(400, 'sessionId is required.')
-      const { node } = store.createNote({ sessionId, content, parentId })
+      const references = sanitizeReferences(body.references, STORE_DIR)
+      const { node } = store.createNote({
+        sessionId,
+        content,
+        parentId,
+        ...(references.length > 0 ? { references } : {}),
+      })
       const reply: CreateNoteResponse = { node, state: store.state }
       response.status(201).json(reply)
       scheduleQueuePump()
@@ -920,6 +950,7 @@ function createApp(): express.Express {
         parentId?: unknown
         content?: unknown
         mode?: unknown
+        references?: unknown
       }
       const sessionId = typeof body.sessionId === 'string' ? body.sessionId : null
       const parentId =
@@ -936,10 +967,30 @@ function createApp(): express.Express {
       if (mode === 'agent' && store.state.runtime.mode === 'live' && !bridge?.isReady) {
         throw new HttpError(503, 'The local DSH runtime is offline. Restart the local API and retry.')
       }
-      const { node } = store.createMapNode({ sessionId, parentId, content, mode })
+      const references = sanitizeReferences(body.references, STORE_DIR)
+      const { node } = store.createMapNode({
+        sessionId,
+        parentId,
+        content,
+        mode,
+        ...(references.length > 0 ? { references } : {}),
+      })
       const reply: CreateNodeResponse = { node, state: store.state }
       response.status(201).json(reply)
       if (mode === 'agent') scheduleQueuePump()
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  /** Create an empty tree without running any task or calling the model. */
+  app.post('/api/sessions', (request, response, next) => {
+    try {
+      const body = (request.body ?? {}) as { title?: unknown }
+      const title = typeof body.title === 'string' ? body.title : undefined
+      const { session } = store.createEmptySession({ title })
+      const reply: CreateSessionResponse = { session, state: store.state }
+      response.status(201).json(reply)
     } catch (error) {
       next(error)
     }
@@ -1065,6 +1116,29 @@ function createApp(): express.Express {
     }
   })
 
+  /**
+   * Delete a single node; its children stay in the tree and are reattached to
+   * its parent. A running task must be stopped first.
+   */
+  app.delete('/api/nodes/:id', (request, response, next) => {
+    try {
+      const target = store.nodeById(request.params.id)
+      if (!target) throw new HttpError(404, 'Task not found.')
+      if (
+        target.status === 'running' ||
+        new Set(activeByDshSession.values()).has(target.id) ||
+        dispatchingNodes.has(target.id)
+      ) {
+        throw new HttpError(409, 'Stop the running task before deleting this node.')
+      }
+      const { removedIds, reparentedIds } = store.deleteNode(request.params.id)
+      const reply: DeleteNodeResponse = { removedIds, reparentedIds, state: store.state }
+      response.json(reply)
+    } catch (error) {
+      next(error)
+    }
+  })
+
   /** A person opened this node; clear its unread-result marker. */
   app.post('/api/nodes/:id/read', (request, response, next) => {
     try {
@@ -1145,7 +1219,21 @@ function createApp(): express.Express {
     }
   })
 
-  const fileRoots = defaultFileRoots(WORKDIR)
+  app.post('/api/references', express.raw({ type: () => true, limit: MAX_REFERENCE_BYTES }), async (request, response, next) => {
+    try {
+      const name = typeof request.query.name === 'string' ? request.query.name.trim() : ''
+      if (!name) throw new HttpError(400, 'A reference file name is required.')
+      const data = Buffer.isBuffer(request.body) ? request.body : null
+      if (!data || data.length === 0) throw new HttpError(400, 'The reference file is empty.')
+      const mime = typeof request.query.type === 'string' ? request.query.type : undefined
+      const reference = await saveReference(STORE_DIR, { name, mime, data })
+      response.status(201).json(reference)
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  const fileRoots = [...defaultFileRoots(WORKDIR), referencesDir(STORE_DIR)]
 
   app.get('/api/files', async (request, response, next) => {
     try {
@@ -1157,7 +1245,48 @@ function createApp(): express.Express {
       }
       if (resolved.status === 'missing') throw new HttpError(404, 'File not found.')
       const preview = await readFilePreview(resolved.logicalPath)
+      if (preview.kind === 'directory') {
+        const parent = path.dirname(resolved.logicalPath)
+        if (parent !== resolved.logicalPath) {
+          const resolvedParent = resolveWorkspaceFile(parent, fileRoots)
+          if (resolvedParent.status === 'ok') preview.parent = resolvedParent.logicalPath
+        }
+      }
       response.json(preview)
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.get('/api/files/table', async (request, response, next) => {
+    try {
+      const requested = typeof request.query.path === 'string' ? request.query.path : ''
+      if (!requested.trim()) throw new HttpError(400, 'path is required.')
+      const resolved = resolveWorkspaceFile(requested, fileRoots)
+      if (resolved.status === 'forbidden') {
+        throw new HttpError(403, 'That file is outside the allowed workspaces.')
+      }
+      if (resolved.status === 'missing') throw new HttpError(404, 'File not found.')
+      if (fileKindFor(resolved.logicalPath) !== 'csv') {
+        throw new HttpError(400, 'This file is not a CSV or TSV table.')
+      }
+      const numeric = (value: unknown, fallback: number): number => {
+        if (typeof value !== 'string' || !value.trim()) return fallback
+        const parsed = Number(value)
+        return Number.isFinite(parsed) ? parsed : fallback
+      }
+      const sortRaw =
+        typeof request.query.sort === 'string' && request.query.sort.trim()
+          ? Number(request.query.sort)
+          : NaN
+      const page = await readCsvTablePage(resolved.logicalPath, {
+        offset: numeric(request.query.offset, 0),
+        limit: numeric(request.query.limit, 100),
+        search: typeof request.query.search === 'string' ? request.query.search : '',
+        sortColumn: Number.isInteger(sortRaw) ? sortRaw : null,
+        sortDir: request.query.dir === 'desc' ? 'desc' : 'asc',
+      })
+      response.json(page)
     } catch (error) {
       next(error)
     }
@@ -1206,7 +1335,16 @@ function createApp(): express.Express {
   }
 
   app.use((error: unknown, _request: Request, response: Response, _next: NextFunction) => {
-    const status = error instanceof HttpError ? error.status : 500
+    const bodyErrorStatus =
+      error && typeof error === 'object' && typeof (error as { status?: unknown }).status === 'number'
+        ? ((error as { status: number }).status)
+        : null
+    const status =
+      error instanceof HttpError
+        ? error.status
+        : bodyErrorStatus && bodyErrorStatus >= 400 && bodyErrorStatus < 500
+          ? bodyErrorStatus
+          : 500
     const message = cleanError(error)
     if (status >= 500) console.error('[magichand] request failed:', error)
     response.status(status).json({ error: message })
@@ -1248,14 +1386,7 @@ async function main(): Promise<void> {
   const shutdown = () => {
     if (shuttingDown) return
     shuttingDown = true
-    for (const client of sseClients) {
-      try {
-        client.end()
-      } catch {
-        // ignore
-      }
-    }
-    sseClients.clear()
+    sseClients.closeAll()
     demo?.dispose()
     store.markInterrupted()
     store.persist()

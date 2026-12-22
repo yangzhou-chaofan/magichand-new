@@ -1,4 +1,5 @@
 import type { TaskNode, TaskNodeKind } from '../../shared/types'
+import { isPrintedNote } from '../../shared/node-kind'
 
 export type NodeEditOptions = { reevaluate?: boolean }
 
@@ -6,9 +7,9 @@ export function nodeKind(node: TaskNode): TaskNodeKind {
   return node.kind ?? 'task'
 }
 
-/** Every human-authored node has an input; result tables are generated artifacts. */
+/** Every human-authored node has an input; result tables and printed notes are output. */
 export function canEditNodeInput(node: TaskNode): boolean {
-  return nodeKind(node) !== 'artifact'
+  return nodeKind(node) !== 'artifact' && !isPrintedNote(node)
 }
 
 /** A thought or a node that has not been dispatched to DSH yet. */

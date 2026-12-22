@@ -189,14 +189,17 @@ export function focusTargetRect(
       height: Math.max(320, viewportHeight - 150),
     }
   }
-  const ratio = 940 / 559
+  // Leave enough room for the action bar above and the status rail below,
+  // while giving long results a comfortable reading pane instead of a small
+  // fixed box that cuts them off early.
+  const ratio = 1.55
   const safeScale = clamp(scale, 0.7, 2)
-  const maxHeight = Math.max(260, viewportHeight - 300)
-  const width = Math.min(940 * safeScale, viewportWidth - 112, maxHeight * ratio)
+  const maxHeight = Math.max(320, viewportHeight - 168)
+  const width = Math.min(1120 * safeScale, viewportWidth - 72, maxHeight * ratio)
   const height = width / ratio
   return {
     left: (viewportWidth - width) / 2,
-    top: Math.max(150, (viewportHeight - height) / 2 - 12),
+    top: Math.max(92, (viewportHeight - height) / 2 - 6),
     width,
     height,
   }

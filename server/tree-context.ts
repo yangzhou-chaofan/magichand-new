@@ -1,4 +1,5 @@
 import type { SessionRecord, TaskNode } from '../shared/types'
+import { isPrintedNote } from '../shared/node-kind'
 import { clip, stripMarkdown } from '../shared/title'
 
 const MAX_OUTLINE_NODES = 80
@@ -10,8 +11,8 @@ function kindOf(node: TaskNode): TaskNode['kind'] {
 function kindLabel(node: TaskNode): string {
   const kind = kindOf(node)
   if (kind === 'thought') return 'thought'
-  if (kind === 'note') return 'human note'
-  if (kind === 'artifact') return 'result table'
+  if (kind === 'note') return isPrintedNote(node) ? 'printed note' : 'human note'
+  if (kind === 'artifact') return node.artifact?.kind === 'link' ? 'result link' : 'result table'
   return 'task'
 }
 
@@ -25,11 +26,16 @@ function nodeLabel(node: TaskNode): string {
 function describeNode(node: TaskNode): string {
   const kind = kindOf(node)
   if (kind === 'artifact') {
-    const rows = node.artifact?.rows.length ?? 0
-    const columns = node.artifact?.columns.length ?? 0
-    return `[${kindLabel(node)}] ${clip(stripMarkdown(node.artifact?.title || node.title), 80)} (${rows} × ${columns})`
+    const artifact = node.artifact
+    if (artifact?.kind === 'link') {
+      return `[${kindLabel(node)}] ${clip(stripMarkdown(artifact.title || node.title), 80)} — ${clip(stripMarkdown(artifact.url), 140)}`
+    }
+    const rows = artifact?.rows.length ?? 0
+    const columns = artifact?.columns.length ?? 0
+    return `[${kindLabel(node)}] ${clip(stripMarkdown(artifact?.title || node.title), 80)} (${rows} × ${columns})`
   }
-  const status = kind === 'thought' ? '' : ` · ${node.status}${node.forked ? ' · fork' : ''}`
+  const status =
+    kind === 'thought' || isPrintedNote(node) ? '' : ` · ${node.status}${node.forked ? ' · fork' : ''}`
   if (kind === 'thought' || kind === 'note') {
     return `[${kindLabel(node)}${status}] ${clip(stripMarkdown(node.prompt || node.title), 140)}`
   }
@@ -127,7 +133,8 @@ function hasBranching(nodes: TaskNode[]): boolean {
   const roots = new Set<string>()
   const childCounts = new Map<string, number>()
   for (const node of nodes) {
-    if (kindOf(node) === 'artifact') continue
+    // Artifacts and printed bullet notes are output leaves, not map branches.
+    if (kindOf(node) === 'artifact' || isPrintedNote(node)) continue
     const parent = node.parentId && ids.has(node.parentId) ? node.parentId : null
     if (!parent) roots.add(node.id)
     else childCounts.set(parent, (childCounts.get(parent) ?? 0) + 1)
@@ -174,7 +181,7 @@ export function needsTreeContext(
   forked = false,
 ): boolean {
   if (forked) return true
-  if (kindOf(node) === 'note') return true
+  if (kindOf(node) === 'note' && !isPrintedNote(node)) return true
   if (sessionNodes.some((item) => kindOf(item) === 'thought')) return true
   if (sessionNodes.some((item) => item.forked)) return true
   return hasBranching(sessionNodes)
@@ -227,6 +234,7 @@ function buildRecentContext(nodes: TaskNode[], focusId: string): string {
     (node) =>
       node.id !== focusId &&
       kindOf(node) !== 'thought' &&
+      !isPrintedNote(node) &&
       node.status === 'done',
   )
   // Prefer completed ancestors (the branch this task continues), then the
@@ -260,9 +268,14 @@ function buildRecentContext(nodes: TaskNode[], focusId: string): string {
     if (kindOf(node) === 'artifact') {
       const artifact = node.artifact
       const title = clip(stripMarkdown(artifact?.title || node.title), 90)
-      const table = artifact
-        ? ` (${artifact.rows.length} rows × ${artifact.columns.length} columns)`
-        : ''
+      if (artifact?.kind === 'link') {
+        lines.push(`- [result link] ${title} — ${clip(stripMarkdown(artifact.url), 180)}`)
+        continue
+      }
+      const table =
+        artifact?.kind === 'table'
+          ? ` (${artifact.rows.length} rows × ${artifact.columns.length} columns)`
+          : ''
       lines.push(`- [result table] ${title}${table}`)
       continue
     }
@@ -337,6 +350,20 @@ function buildResumeBlock(node: TaskNode, reusedSession: boolean): string {
   return lines.join('\n')
 }
 
+export function buildReferencesBlock(node: TaskNode): string {
+  const references = (node.references ?? []).filter((ref) => ref && ref.name && ref.path)
+  if (references.length === 0) return ''
+  const lines = references.map((ref) => {
+    const size = ref.size < 1024 ? `${ref.size} B` : `${Math.max(1, Math.round(ref.size / 1024))} KB`
+    const meta = [size, ref.mime].filter(Boolean).join(', ')
+    return `- ${stripMarkdown(ref.name)} (${meta}) — ${ref.path}`
+  })
+  return [
+    'Reference files attached to this node (read them when relevant before acting):',
+    ...lines,
+  ].join('\n')
+}
+
 export function buildNodePrompt(
   node: TaskNode,
   session: SessionRecord,
@@ -351,6 +378,7 @@ export function buildNodePrompt(
   const resuming = Boolean(options.resume)
   const reusedSession = options.reusedSession !== false
   const revised = (node.inputRevision ?? 0) > 0
+  const referencesBlock = buildReferencesBlock(node)
   // A seeded fork session (and the main session) already carries earlier
   // conversation turns. Only inject the full tree context when this session
   // has never seen it, or when the run resumes / the user revised the input /
@@ -367,10 +395,13 @@ export function buildNodePrompt(
         `[Need another node's full result or context? Read it on demand, only if needed: ${options.contextCommand}]`,
       )
     }
-    return notes.length > 0 ? `${node.prompt}\n\n${notes.join('\n')}` : node.prompt
+    const parts = [node.prompt]
+    if (notes.length > 0) parts.push(notes.join('\n'))
+    if (referencesBlock) parts.push(referencesBlock)
+    return parts.join('\n\n')
   }
   if (!resuming && !forked && !poolReused && !revised && !needsTreeContext(node, sessionNodes)) {
-    return node.prompt
+    return referencesBlock ? `${node.prompt}\n\n${referencesBlock}` : node.prompt
   }
   const context = buildSessionTreeContext(sessionNodes, node.id, session.title)
   const blocks: string[] = []
@@ -393,6 +424,7 @@ export function buildNodePrompt(
       `Need another node's full result or context (beyond the summary above)? Read one node on demand, only if needed: ${options.contextCommand}`,
     )
   }
+  if (referencesBlock) blocks.push(referencesBlock)
   blocks.push(
     'Runtime note: do not run pm2 restart/reload or stop the Magic Hand server from inside a task — it terminates your own DSH session and any parallel tasks. If backend code needs a restart to take effect, finish the task and report that a restart is pending.',
   )

@@ -183,6 +183,22 @@ describe('session tree context', () => {
     expect(prompt).toContain('Inventory table (1 rows × 2 columns)')
   })
 
+  it('includes result links in the fresh-fork recent context', () => {
+    const link = node('link_1', {
+      kind: 'artifact',
+      parentId: 'root',
+      status: 'done',
+      artifact: {
+        kind: 'link',
+        title: 'Preview page',
+        url: '/workspace/exports/preview.html',
+      },
+    })
+    const focus = node('focus_link', { kind: 'task', parentId: 'root', status: 'queued', prompt: 'Next' })
+    const prompt = buildNodePrompt(focus, session, [root, link, focus], { forked: true })
+    expect(prompt).toContain('[result link] Preview page — /workspace/exports/preview.html')
+  })
+
   it('includes the tree when free thoughts exist or the tree branches', () => {
     expect(needsTreeContext(mainTask, nodes)).toBe(true)
     const note = nodes.find((item) => item.id === 'note_1')!

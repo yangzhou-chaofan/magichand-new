@@ -43,6 +43,7 @@ interface BloomLayerProps {
   filterTimeZone: string
   filterNow: number
   onOpen: (node: TaskNode, rect: DOMRect) => void
+  onInspect?: (node: TaskNode, rect: DOMRect) => void
   onCreateChild: (parent: TaskNode, content: string, mode: NodeCreateMode) => Promise<boolean>
   foldedIds: Set<string>
   foldsEnabled?: boolean
@@ -145,6 +146,7 @@ function BloomLayerComponent({
   filterTimeZone,
   filterNow,
   onOpen,
+  onInspect,
   onCreateChild,
   foldedIds,
   foldsEnabled = true,
@@ -656,6 +658,7 @@ function BloomLayerComponent({
               onHover={setHoveredId}
               onLeave={handleLeave}
               onOpen={onOpen}
+              onInspect={onInspect}
               onAdd={handleAdd}
               adding={addingId === node.id}
               current={node.id === currentId}

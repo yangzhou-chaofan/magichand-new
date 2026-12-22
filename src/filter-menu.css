@@ -38,6 +38,16 @@
   color: var(--ink);
 }
 
+.filter-menu__trigger.is-active {
+  border-color: rgb(var(--node-ink) / 0.32);
+  color: var(--ink);
+}
+
+.filter-menu__trigger.is-open {
+  background: var(--surface);
+  box-shadow: 0 14px 30px -22px rgba(0, 0, 0, 0.45);
+}
+
 .filter-menu__trigger:focus-visible {
   outline: 1px solid rgb(var(--node-ink) / 0.72);
   outline-offset: 3px;
@@ -56,6 +66,7 @@
   font-size: calc(9px * var(--ui-font-scale, 1));
   line-height: 1;
   font-variant-numeric: tabular-nums;
+  animation: filter-badge-in 0.2s var(--archive-ease) both;
 }
 
 .filter-menu__chevron {
@@ -96,10 +107,76 @@
   transform-origin: 100% 0;
 }
 
+.filter-menu__menu.is-closing {
+  pointer-events: none;
+  animation: filter-menu-out 0.14s ease both;
+}
+
+.filter-menu__summary-text {
+  display: inline-block;
+  animation: filter-text-in 0.18s var(--archive-ease) both;
+}
+
+.filter-menu__section {
+  animation: filter-section-in 0.22s var(--archive-ease) both;
+}
+
+.filter-menu__section:nth-of-type(2) {
+  animation-delay: 0.025s;
+}
+
+.filter-menu__section:nth-of-type(3) {
+  animation-delay: 0.05s;
+}
+
 @keyframes filter-menu-in {
   from {
     opacity: 0;
     transform: translateY(-6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes filter-menu-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.985);
+  }
+}
+
+@keyframes filter-badge-in {
+  from {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes filter-text-in {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes filter-section-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
   }
   to {
     opacity: 1;
@@ -244,18 +321,32 @@
   color: #fff;
   transition:
     background 0.16s ease,
-    border-color 0.16s ease;
+    border-color 0.16s ease,
+    transform 0.16s var(--archive-ease);
 }
 
 .filter-chip__mark svg {
   width: calc(9px * min(var(--ui-scale, 1), 1.35));
   height: calc(9px * min(var(--ui-scale, 1), 1.35));
+  animation: filter-check-in 0.17s var(--archive-ease) both;
 }
 
 .filter-chip.is-selected .filter-chip__mark {
   border-color: var(--mark-bg);
   background: var(--mark-bg);
   color: var(--pressed-ink);
+  transform: scale(1.04);
+}
+
+@keyframes filter-check-in {
+  from {
+    opacity: 0;
+    transform: scale(0.6) rotate(-16deg);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 .filter-chip__count {
@@ -379,7 +470,12 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .filter-menu__menu {
+  .filter-menu__menu,
+  .filter-menu__menu.is-closing,
+  .filter-menu__summary-text,
+  .filter-menu__section,
+  .filter-menu__trigger-badge,
+  .filter-chip__mark svg {
     animation: none;
   }
 

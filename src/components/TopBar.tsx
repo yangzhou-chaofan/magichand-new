@@ -1,5 +1,6 @@
 import type { RuntimeInfo, SessionRecord, TaskNode } from '../../shared/types'
 import type { ConnectionStatus } from '../hooks/useForest'
+import type { TreeSwitchSignal } from '../lib/tree-switch'
 import {
   ACTIVE_NEW_QUICK_FILTER,
   filterNodes,
@@ -34,6 +35,7 @@ interface TopBarProps {
   onFilterChange: (next: NodeFilterState) => void
   onClearFilter: () => void
   showTreeSwitcher: boolean
+  treeSwitch?: TreeSwitchSignal | null
 }
 
 function runtimeDot(runtime: RuntimeInfo, connection: ConnectionStatus): string {
@@ -65,6 +67,7 @@ export function TopBar({
   onFilterChange,
   onClearFilter,
   showTreeSwitcher,
+  treeSwitch,
 }: TopBarProps) {
   // Keep the quick toggle scoped the same way as the Filter dropdown: the
   // selected tree, or every visible node when the forest index is shown.
@@ -87,6 +90,7 @@ export function TopBar({
             onArchiveSession={onArchiveSession}
             onRenameSession={onRenameSession}
             onShowArchived={onShowArchived}
+            switchSignal={treeSwitch}
           />
         )}
         <button

@@ -7,7 +7,7 @@ import {
   useState,
   type CSSProperties,
 } from 'react'
-import type { NodeCreateMode, SessionRecord, TaskNode } from '../../shared/types'
+import type { LinkArtifact, NodeCreateMode, SessionRecord, TaskNode } from '../../shared/types'
 import { useViewportSize } from '../hooks/useViewportSize'
 import { usePresence } from '../hooks/usePresence'
 import {
@@ -37,9 +37,21 @@ import {
 } from '../lib/node-edit'
 import { stripMarkdown } from '../../shared/title'
 import { focusActivityLog } from '../lib/focus-activity'
+import { isExternalLink, linkTargetLabel } from '../lib/artifacts'
 import { ArtifactTable } from './ArtifactTable'
-import { CloseIcon, CopyIcon, EditIcon, PlayIcon, PlusIcon, RetryIcon, StopIcon } from './Icons'
+import {
+  CloseIcon,
+  CopyIcon,
+  EditIcon,
+  PaperclipIcon,
+  PlayIcon,
+  PlusIcon,
+  RetryIcon,
+  StopIcon,
+  TrashIcon,
+} from './Icons'
 import { Markdown } from './Markdown'
+import '../focus-result.css'
 import { NodeComposer } from './NodeComposer'
 import { NodeInputEditor } from './NodeInputEditor'
 
@@ -53,10 +65,14 @@ interface FocusOverlayProps {
   onCreateChild: (parent: TaskNode, content: string, mode: NodeCreateMode) => Promise<boolean>
   onAskNode: (node: TaskNode) => Promise<boolean>
   onEditNode: (node: TaskNode, content: string, options?: NodeEditOptions) => Promise<boolean>
+  onDeleteNode: (node: TaskNode) => Promise<boolean>
+  /** Direct children kept and reattached when this node is deleted. */
+  deleteChildCount: number
   onRetryNode: (node: TaskNode) => Promise<boolean>
   onStopNode: (node: TaskNode) => Promise<boolean>
   onResumeNode: (node: TaskNode) => Promise<boolean>
   onOpenFile?: (path: string) => void
+  onOpenLink?: (link: LinkArtifact) => void
   scale: number
 }
 
@@ -92,10 +108,13 @@ export function FocusOverlay({
   onCreateChild,
   onAskNode,
   onEditNode,
+  onDeleteNode,
+  deleteChildCount,
   onRetryNode,
   onStopNode,
   onResumeNode,
   onOpenFile,
+  onOpenLink,
   scale,
 }: FocusOverlayProps) {
   const viewport = useViewportSize()
@@ -107,6 +126,8 @@ export function FocusOverlay({
   const [phase, setPhase] = useState<Phase>('origin')
   const [rect, setRect] = useState<Rect>(originRect)
   const [copied, setCopied] = useState(false)
+  const [copiedResult, setCopiedResult] = useState(false)
+  const [showAllActivity, setShowAllActivity] = useState(false)
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState(false)
   const [asking, setAsking] = useState(false)
@@ -114,6 +135,8 @@ export function FocusOverlay({
   const [retrying, setRetrying] = useState(false)
   const [stopping, setStopping] = useState(false)
   const [resuming, setResuming] = useState(false)
+  const [confirmingDelete, setConfirmingDelete] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   const addPresence = usePresence(adding)
   const editPresence = usePresence(editing)
   const liveNow = useLiveClock(node.status === 'running')
@@ -124,6 +147,7 @@ export function FocusOverlay({
   const shellRef = useRef<HTMLDivElement>(null)
   const closeTimer = useRef<number | null>(null)
   const copyTimer = useRef<number | null>(null)
+  const resultCopyTimer = useRef<number | null>(null)
   const onClosedRef = useRef(onClosed)
   onClosedRef.current = onClosed
   const onClosingStartRef = useRef(onClosingStart)
@@ -212,8 +236,14 @@ export function FocusOverlay({
     return () => {
       if (closeTimer.current) window.clearTimeout(closeTimer.current)
       if (copyTimer.current) window.clearTimeout(copyTimer.current)
+      if (resultCopyTimer.current) window.clearTimeout(resultCopyTimer.current)
     }
   }, [])
+
+  useEffect(() => {
+    setCopiedResult(false)
+    setShowAllActivity(false)
+  }, [node.id])
 
   const handleCopy = async () => {
     try {
@@ -223,6 +253,18 @@ export function FocusOverlay({
       copyTimer.current = window.setTimeout(() => setCopied(false), 1_800)
     } catch {
       setCopied(false)
+    }
+  }
+
+  const handleCopyResult = async () => {
+    if (!node.result) return
+    try {
+      await copyText(node.result)
+      setCopiedResult(true)
+      if (resultCopyTimer.current) window.clearTimeout(resultCopyTimer.current)
+      resultCopyTimer.current = window.setTimeout(() => setCopiedResult(false), 1_800)
+    } catch {
+      setCopiedResult(false)
     }
   }
 
@@ -265,6 +307,17 @@ export function FocusOverlay({
     }
   }, [node, onStopNode, stopping])
 
+  const handleDelete = useCallback(async () => {
+    if (deleting || node.status === 'running') return
+    setDeleting(true)
+    try {
+      const ok = await onDeleteNode(node)
+      if (!ok) setConfirmingDelete(false)
+    } finally {
+      setDeleting(false)
+    }
+  }, [deleting, node, onDeleteNode])
+
   const handleResume = useCallback(async () => {
     if (resuming) return
     setResuming(true)
@@ -287,17 +340,65 @@ export function FocusOverlay({
   const kind = node.kind ?? 'task'
   const artifact = kind === 'artifact' ? node.artifact : undefined
   const isArtifact = Boolean(artifact)
+  const isLinkArtifact = artifact?.kind === 'link'
   const isNote = kind === 'note'
+  const isPrintedNote = isNote && node.author === 'agent'
   const isThought = kind === 'thought'
   const isInterrupted = node.status === 'cancelled' && node.finishReason === 'interrupted'
   const isStopped = isStoppedNode(node)
   const canRetry = canRetryFailedNode(node)
   const canStop = canStopTask(node)
   const canResume = canResumeTask(node)
-  const kindLabel = isArtifact ? 'Result' : isThought ? 'Thought' : isNote ? 'Note' : 'Task'
-  const kindLabelUpper = isArtifact ? 'RESULT' : isThought ? 'THOUGHT' : isNote ? 'NOTE' : 'TASK'
+  const deleteDisabled = node.status === 'running'
+  const deleteHint =
+    deleteChildCount > 0
+      ? `${deleteChildCount === 1 ? 'Its child stays' : `Its ${deleteChildCount} children stay`} in the tree, reattached to the parent.`
+      : 'Delete this node.'
+  const kindLabel = isArtifact
+    ? isLinkArtifact
+      ? 'Link'
+      : 'Result'
+    : isThought
+      ? 'Thought'
+      : isNote
+        ? 'Note'
+        : 'Task'
+  const kindLabelUpper = isArtifact
+    ? isLinkArtifact
+      ? 'LINK'
+      : 'RESULT'
+    : isThought
+      ? 'THOUGHT'
+      : isNote
+        ? isPrintedNote
+          ? 'PRINTED NOTE'
+          : 'NOTE'
+        : 'TASK'
   const title = stripMarkdown(artifact?.title || node.summary || cardTitle(node))
-  const activityLog = focusActivityLog(node.activity, 8)
+  const openArtifactLink = (link: LinkArtifact) => {
+    if (onOpenLink) {
+      onOpenLink(link)
+      return
+    }
+    if (isExternalLink(link.url)) {
+      window.open(link.url, '_blank', 'noopener,noreferrer')
+      return
+    }
+    onOpenFile?.(link.url)
+  }
+  const activityLog = focusActivityLog(node.activity, showAllActivity ? node.activity.length : 8)
+  const resultText = (node.result || '').trim()
+  const resultIsPlaceholder =
+    resultText === 'The agent completed without returning text.' &&
+    node.status === 'done'
+  const promptText = stripMarkdown(node.prompt).trim()
+  const hideRedundantPrompt =
+    !editing &&
+    !adding &&
+    !(node.references && node.references.length > 0) &&
+    Boolean(node.result) &&
+    promptText.length > 0 &&
+    promptText === title.trim()
 
   return (
     <div
@@ -415,6 +516,44 @@ export function FocusOverlay({
               <span>{resuming ? 'Resuming…' : 'Resume'}</span>
             </button>
           )}
+          {confirmingDelete ? (
+            <span className="focus-delete-group">
+              <button
+                type="button"
+                className="focus-copy focus-delete focus-delete--confirm"
+                onClick={() => void handleDelete()}
+                disabled={deleting || deleteDisabled}
+                aria-label={deleting ? 'Deleting' : 'Confirm deleting this node'}
+                title={deleteHint}
+              >
+                <TrashIcon size={14} />
+                <span>{deleting ? 'Deleting…' : 'Delete node?'}</span>
+              </button>
+              <button
+                type="button"
+                className="focus-copy focus-delete-cancel"
+                onClick={() => setConfirmingDelete(false)}
+                disabled={deleting}
+                aria-label="Cancel delete"
+                title="Keep this node"
+              >
+                <CloseIcon size={14} />
+                <span>Cancel</span>
+              </button>
+            </span>
+          ) : (
+            <button
+              type="button"
+              className="focus-copy focus-delete"
+              onClick={() => setConfirmingDelete(true)}
+              disabled={deleteDisabled || deleting}
+              aria-label={deleteDisabled ? 'Stop the running task before deleting' : 'Delete node'}
+              title={deleteDisabled ? 'Stop the running task before deleting' : deleteHint}
+            >
+              <TrashIcon size={14} />
+              <span>Delete</span>
+            </button>
+          )}
           {!isArtifact && (
             <button
               type="button"
@@ -449,14 +588,27 @@ export function FocusOverlay({
           <div className="focus-info__inner">
           <div className="focus-info__meta">
             {artifact ? (
-              <>
-                <span>{artifact.columns.length} columns</span>
-                <span>{artifact.rows.length} rows</span>
-              </>
+              artifact.kind === 'link' ? (
+                <>
+                  <span>Link</span>
+                  <span>{isExternalLink(artifact.url) ? 'External' : 'File'}</span>
+                </>
+              ) : (
+                <>
+                  <span>{artifact.columns.length} columns</span>
+                  <span>{artifact.rows.length} rows</span>
+                </>
+              )
             ) : (
               <>
                 <span className={`status-dot task-dot--${node.status}`} aria-hidden="true" />
-                <span>{isThought ? 'Free thought' : statusLabel(node.status)}</span>
+                <span>
+                  {isPrintedNote
+                    ? 'Printed note'
+                    : isThought
+                      ? 'Free thought'
+                      : statusLabel(node.status)}
+                </span>
                 {node.forked && (
                   <span className="focus-fork-chip">Parallel session</span>
                 )}
@@ -477,6 +629,37 @@ export function FocusOverlay({
           </div>
           <h2 className="focus-info__title">{title}</h2>
 
+          {node.references && node.references.length > 0 && (
+            <section className="focus-section focus-section--references">
+              <div className="focus-label">REFERENCES</div>
+              <div className="focus-refs">
+                {node.references.map((reference) => (
+                  <button
+                    key={reference.id}
+                    type="button"
+                    className="focus-ref"
+                    onClick={() => onOpenFile?.(reference.path)}
+                    title={reference.path}
+                  >
+                    <PaperclipIcon size={13} />
+                    <span className="focus-ref__body">
+                      <span className="focus-ref__name">{reference.name}</span>
+                      <span className="focus-ref__meta">
+                        {reference.size < 1024
+                          ? `${reference.size} B`
+                          : `${Math.max(1, Math.round(reference.size / 1024))} KB`}
+                        {reference.mime ? ` · ${reference.mime}` : ''}
+                      </span>
+                    </span>
+                    <span className="focus-ref__arrow" aria-hidden="true">
+                      →
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+
           {addPresence.mounted && (
             <div
               className={`modal-presence${addPresence.closing ? ' is-closing' : ''}`}
@@ -492,41 +675,93 @@ export function FocusOverlay({
           )}
 
           {artifact ? (
-            <section className="focus-section focus-section--artifact">
-              <div className="focus-label">TABLE</div>
-              <ArtifactTable artifact={artifact} />
+            <section
+              className={`focus-section focus-section--artifact${
+                artifact.kind === 'link' ? ' focus-section--link' : ''
+              }`}
+            >
+              <div className="focus-label">{artifact.kind === 'link' ? 'LINK' : 'TABLE'}</div>
+              {artifact.kind === 'link' ? (
+                <div className="focus-link">
+                  <button
+                    type="button"
+                    className="focus-link__open"
+                    onClick={() => openArtifactLink(artifact)}
+                    title={artifact.url}
+                  >
+                    <span className="focus-link__url">{linkTargetLabel(artifact.url)}</span>
+                    <span className="focus-link__arrow" aria-hidden="true">
+                      {isExternalLink(artifact.url) ? '↗' : '→'}
+                    </span>
+                  </button>
+                  {artifact.description && (
+                    <p className="focus-link__desc">{artifact.description}</p>
+                  )}
+                </div>
+              ) : (
+                <ArtifactTable artifact={artifact} />
+              )}
             </section>
           ) : (
             <>
-              <section className="focus-section">
-                <div className="focus-label">
-                  {isThought ? 'THOUGHT' : isNote ? 'HUMAN NOTE' : 'PROMPT'}
-                </div>
-                {editPresence.mounted ? (
-                  <div
-                    className={`modal-presence${editPresence.closing ? ' is-closing' : ''}`}
-                    aria-hidden={editPresence.closing || undefined}
-                  >
-                    <NodeInputEditor
-                      node={node}
-                      className="node-editor--focus"
-                      onSave={handleSaveEdit}
-                      onCancel={() => setEditing(false)}
-                    />
+              {!hideRedundantPrompt && (
+                <section className="focus-section">
+                  <div className="focus-label">
+                    {isPrintedNote
+                      ? 'PRINTED NOTE'
+                      : isThought
+                        ? 'THOUGHT'
+                        : isNote
+                          ? 'HUMAN NOTE'
+                          : 'PROMPT'}
                   </div>
-                ) : (
-                  <Markdown source={node.prompt} className="focus-prompt" onOpenFile={onOpenFile} />
-                )}
-              </section>
+                  {editPresence.mounted ? (
+                    <div
+                      className={`modal-presence${editPresence.closing ? ' is-closing' : ''}`}
+                      aria-hidden={editPresence.closing || undefined}
+                    >
+                      <NodeInputEditor
+                        node={node}
+                        className="node-editor--focus"
+                        onSave={handleSaveEdit}
+                        onCancel={() => setEditing(false)}
+                      />
+                    </div>
+                  ) : (
+                    <Markdown source={node.prompt} className="focus-prompt" onOpenFile={onOpenFile} />
+                  )}
+                </section>
+              )}
 
               <section className="focus-section focus-section--result">
                 <div className="focus-label">
-                  {isThought ? 'AGENT' : isNote ? 'AGENT RESPONSE' : 'RESULT'}
-                  {node.status === 'running' && (
-                    <span className="focus-working" title={liveTimingTitle}>
-                      DSH is working · {formatWorkingTime(liveWorkingMs)}
-                    </span>
-                  )}
+                  <span>
+                    {isPrintedNote
+                      ? 'OUTPUT'
+                      : isThought
+                        ? 'AGENT'
+                        : isNote
+                          ? 'AGENT RESPONSE'
+                          : 'RESULT'}
+                  </span>
+                  <span className="focus-result__tools">
+                    {node.result && !resultIsPlaceholder && !isThought && node.status !== 'running' && (
+                      <button
+                        type="button"
+                        className="focus-result__copy"
+                        onClick={() => void handleCopyResult()}
+                        title="Copy the full result markdown"
+                      >
+                        <CopyIcon size={12} />
+                        <span>{copiedResult ? 'Copied' : 'Copy result'}</span>
+                      </button>
+                    )}
+                    {node.status === 'running' && (
+                      <span className="focus-working" title={liveTimingTitle}>
+                        DSH is working · {formatWorkingTime(liveWorkingMs)}
+                      </span>
+                    )}
+                  </span>
                 </div>
                 {nodeInputIsStale(node) && (
                   <div className="node-reeval-banner" role="status">
@@ -636,6 +871,17 @@ export function FocusOverlay({
                     </p>
                     <Markdown source={node.result} className="focus-result" onOpenFile={onOpenFile} />
                   </>
+                ) : resultIsPlaceholder ? (
+                  <div className="focus-result-empty">
+                    <p className="focus-empty">
+                      This run finished without returning a final text result.
+                    </p>
+                    {(node.activity.length > 0 || node.todos.length > 0) && (
+                      <p className="focus-thought__hint">
+                        The activity log below records what the agent did before it stopped.
+                      </p>
+                    )}
+                  </div>
                 ) : node.result ? (
                   <Markdown source={node.result} className="focus-result" onOpenFile={onOpenFile} />
                 ) : (
@@ -652,7 +898,9 @@ export function FocusOverlay({
                         ? isNote
                           ? 'The agent is reading this node…'
                           : 'Waiting for the first assistant message…'
-                        : 'No result yet.'}
+                        : isPrintedNote
+                          ? 'Printed as a bullet note by the agent.'
+                          : 'No result yet.'}
                   </p>
                 )}
               </section>
@@ -675,10 +923,16 @@ export function FocusOverlay({
                 <section className="focus-section focus-section--activity">
                   <div className="focus-label">
                     <span>AGENT ACTIVITY</span>
-                    {node.activity.length > activityLog.length && (
-                      <span className="focus-activity__summary">
-                        Latest {activityLog.length} of {node.activity.length} actions
-                      </span>
+                    {node.activity.length > 8 && (
+                      <button
+                        type="button"
+                        className="focus-activity__toggle"
+                        onClick={() => setShowAllActivity((value) => !value)}
+                      >
+                        {showAllActivity
+                          ? 'Show latest 8'
+                          : `Show all ${node.activity.length} actions`}
+                      </button>
                     )}
                   </div>
                   <ol className="focus-activity">
@@ -696,6 +950,12 @@ export function FocusOverlay({
                               title={`Repeated ${item.count} times in a row`}
                             >
                               ×{item.count}
+                            </span>
+                          )}
+                          {item.reason && (
+                            <span className="focus-activity__reason" title={item.reason}>
+                              <span className="focus-activity__reason-tag">why</span>
+                              {item.reason}
                             </span>
                           )}
                         </span>
@@ -733,11 +993,17 @@ export function FocusOverlay({
               </div>
             ))
           : (artifact
-              ? [
-                  ['COLUMNS', String(artifact.columns.length)],
-                  ['ROWS', String(artifact.rows.length)],
-                  ['SESSION', shortId(session?.dshSessionId ?? '—', 7, 4)],
-                ]
+              ? artifact.kind === 'link'
+                ? [
+                    ['KIND', 'Link'],
+                    ['TARGET', linkTargetLabel(artifact.url)],
+                    ['SESSION', shortId(session?.dshSessionId ?? '—', 7, 4)],
+                  ]
+                : [
+                    ['COLUMNS', String(artifact.columns.length)],
+                    ['ROWS', String(artifact.rows.length)],
+                    ['SESSION', shortId(session?.dshSessionId ?? '—', 7, 4)],
+                  ]
               : [
                   ['STATUS', statusLabel(node.status)],
                   [

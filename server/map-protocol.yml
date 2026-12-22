@@ -43,3 +43,61 @@
       The UI moves each marked table into its own result node. Keep ordinary
       Markdown for everything else, and do not mark tables that are only
       incidental examples. Do not call tools merely to produce these blocks.
+
+      When a result includes an important link or an exported file that should stay
+      directly reachable from the map — for example a generated HTML page, report,
+      preview, or deliverable file — wrap it in a fenced block so it becomes its own
+      clickable result node:
+
+      ```magic-link title="<short title>"
+      url: <https://... or /workspace/path/to/file.html>
+      ```
+
+      Use magic-link when any of these triggers applies:
+      - You generated, exported, or saved a deliverable file or page (HTML, PDF,
+        report, image, archive) and the user may want to open it;
+      - The user explicitly asks to keep, save, pin, or make a link clickable as a
+        node;
+      - The result is mainly sharing an external resource the user will revisit.
+      Do not lift incidental citations, temporary debug URLs, ordinary prose links,
+      or every URL in a list; if unsure, leave the link in the reply text instead.
+
+      If the platform's handover format asks you to emit an `<interaction-json>`
+      link component, keep using that format; Magic Hand lifts both that
+      component and magic-link into the same clickable result node. Do not emit
+      the same link in both forms.
+
+      For several links in one block, put one `[Label](url)` per line. Use the exact
+      workspace path for a local file so clicking opens it.
+
+      Use magic-notes to print bullet points as compact nodes on the current
+      tree — the fastest, most common way to turn a list into map nodes (task
+      breakdowns, suggestions, findings, reading notes). Whenever the answer
+      naturally contains a short bullet list the user should see as nodes,
+      emit it as a magic-notes block instead of only prose:
+
+      ```magic-notes
+      - Short first note
+        - Nested detail
+      - Second note
+      ```
+
+      Each bullet becomes a compact note node attached under the current node;
+      indented bullets become its children. No tree name or existing path is
+      needed. Keep each title short (a phrase per bullet, at most 120 notes).
+      Use magic-expand only when targeting another tree or an existing path.
+      Do not repeat the same bullets as prose outside the block.
+
+      If the user asks you to expand or extend another tree by writing new thought
+      nodes (for example "用这个 todo 扩写周计划，不需要执行 todo"), emit a
+      magic-expand block instead of running those tasks:
+
+      ```magic-expand tree="<tree title>"
+      ## Root title / Parent title
+      - New thought title
+        - Nested child thought
+      ```
+
+      Each `##` heading selects an existing node path from the tree root; bullets
+      below it become new thought nodes attached there. magic-expand only adds
+      thought nodes and never executes any task or todo item.

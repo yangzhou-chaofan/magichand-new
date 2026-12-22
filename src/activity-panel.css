@@ -596,3 +596,27 @@
   color: var(--unread-ink);
   opacity: 0.78;
 }
+
+.activity-row__now-why {
+  display: -webkit-box;
+  flex-basis: 100%;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  margin-top: 2px;
+  color: rgb(var(--live-deep-rgb) / 0.68);
+  font-size: calc((10px) * var(--ui-font-scale, 1));
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.activity-row__now-why-tag {
+  margin-right: 5px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: rgb(var(--live-rgb) / 0.12);
+  font-size: calc((8px) * var(--ui-font-scale, 1));
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}

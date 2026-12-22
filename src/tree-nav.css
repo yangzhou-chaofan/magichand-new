@@ -26,6 +26,7 @@
   min-height: calc(34px * min(var(--ui-scale, 1), 1.4));
   padding: calc(6px * min(var(--ui-scale, 1), 1.4))
     calc(11px * min(var(--ui-scale, 1), 1.4));
+  overflow: hidden;
   border: 1px solid rgb(var(--ink-rgb) / 0.16);
   border-radius: calc(11px * min(var(--ui-scale, 1), 1.4));
   background: rgb(var(--surface-rgb) / 0.9);
@@ -34,9 +35,21 @@
   color: var(--ink);
   text-align: left;
   transition:
+    width 0.34s var(--archive-ease),
     border-color 0.2s ease,
     background 0.2s ease,
     box-shadow 0.2s ease;
+}
+
+/* Hidden clone used to measure the trigger's natural width without affecting layout. */
+.tree-switcher__measure {
+  position: fixed;
+  top: -1000px;
+  left: -1000px;
+  width: max-content;
+  visibility: hidden;
+  pointer-events: none;
+  transition: none;
 }
 
 .tree-switcher__trigger:hover,
@@ -52,6 +65,16 @@
   outline-offset: 2px;
 }
 
+.tree-switcher__title-stage {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  perspective: 380px;
+  perspective-origin: 50% 50%;
+}
+
 .tree-switcher__title {
   min-width: 0;
   overflow: hidden;
@@ -61,6 +84,14 @@
   letter-spacing: -0.005em;
   text-overflow: ellipsis;
   white-space: nowrap;
+  transform-origin: 50% 50%;
+  backface-visibility: hidden;
+}
+
+.tree-switcher__title--ghost {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
 }
 
 .tree-switcher__count {
@@ -247,5 +278,86 @@
 @media (prefers-reduced-motion: reduce) {
   .tree-switcher__menu {
     animation: none;
+  }
+}
+
+/* Cmd/Ctrl + Arrow switching: the project title flips like a split-flap
+   departure board; no dropdown menu appears. */
+.tree-switcher__title.is-flipping.is-from-down {
+  animation: tree-title-flip-in-down 0.46s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.tree-switcher__title.is-flipping.is-from-up {
+  animation: tree-title-flip-in-up 0.46s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.tree-switcher__title--ghost.is-from-down {
+  animation: tree-title-flip-out-down 0.4s cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+
+.tree-switcher__title--ghost.is-from-up {
+  animation: tree-title-flip-out-up 0.4s cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+
+@keyframes tree-title-flip-in-down {
+  from {
+    opacity: 0;
+    transform: translateY(58%) rotateX(-82deg);
+  }
+  55% {
+    opacity: 1;
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) rotateX(0deg);
+  }
+}
+
+@keyframes tree-title-flip-in-up {
+  from {
+    opacity: 0;
+    transform: translateY(-58%) rotateX(82deg);
+  }
+  55% {
+    opacity: 1;
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) rotateX(0deg);
+  }
+}
+
+@keyframes tree-title-flip-out-down {
+  from {
+    opacity: 1;
+    transform: translateY(0) rotateX(0deg);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-58%) rotateX(82deg);
+  }
+}
+
+@keyframes tree-title-flip-out-up {
+  from {
+    opacity: 1;
+    transform: translateY(0) rotateX(0deg);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(58%) rotateX(-82deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tree-switcher__title.is-flipping.is-from-down,
+  .tree-switcher__title.is-flipping.is-from-up,
+  .tree-switcher__title--ghost.is-from-down,
+  .tree-switcher__title--ghost.is-from-up {
+    animation: none;
+  }
+
+  .tree-switcher__trigger {
+    transition: none;
   }
 }

@@ -206,7 +206,9 @@ function nodeVector(node: TaskNode): WeightedTokens {
   addTokens(vector, node.outcome, 0.7)
   addTokens(vector, node.result.slice(0, 1_400), 0.15)
   addTokens(vector, node.artifact?.title, 2.5)
-  for (const column of node.artifact?.columns ?? []) addTokens(vector, column, 0.3)
+  if (node.artifact?.kind === 'table') {
+    for (const column of node.artifact.columns) addTokens(vector, column, 0.3)
+  }
   for (const todo of node.todos) addTokens(vector, todo.content, 0.2)
   return vector
 }

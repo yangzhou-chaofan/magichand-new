@@ -8,6 +8,7 @@ import {
   type Vec2,
 } from '../lib/motion'
 import { cardTitle, statusLabel } from '../lib/format'
+import { linkArtifactOf } from '../lib/artifacts'
 import { isHoverPointer } from '../lib/pointer'
 import { hasUnreadResult } from '../lib/read-state'
 import { PlusIcon } from './Icons'
@@ -36,6 +37,7 @@ interface TaskCardProps {
   onHover: (id: string) => void
   onLeave: (id: string, related: EventTarget | null) => void
   onOpen: (node: TaskNode, rect: DOMRect) => void
+  onInspect?: (node: TaskNode, rect: DOMRect) => void
   onAdd: (node: TaskNode) => void
   adding: boolean
   /** Marks the tree's current (latest) node with ◆ inside the card group. */
@@ -72,6 +74,7 @@ export function TaskCard({
   onHover,
   onLeave,
   onOpen,
+  onInspect,
   onAdd,
   adding,
   current = false,
@@ -88,6 +91,7 @@ export function TaskCard({
   const kind = node.kind ?? 'task'
   const headline = cardTitle(node)
   const unread = hasUnreadResult(node)
+  const linkArtifact = linkArtifactOf(node)
 
   const handleLeave = useCallback(
     (event: PointerEvent<HTMLButtonElement>) => {
@@ -141,21 +145,31 @@ export function TaskCard({
       <div ref={bloomRef} className="task-bloom">
       <button
         type="button"
-        className={`task-card node-kind-${kind} ${hovered ? 'is-hot' : ''} status-${node.status} ${
-          unread ? 'has-unread-result' : ''
-        }`}
+        className={`task-card node-kind-${kind} node-author-${node.author ?? 'human'} ${
+          hovered ? 'is-hot' : ''
+        } status-${node.status} ${unread ? 'has-unread-result' : ''}`}
         aria-label={`${headline} — ${statusLabel(node.status)}. ${
           kind === 'artifact'
-            ? 'Result table'
+            ? linkArtifact
+              ? 'Result link, opens directly'
+              : 'Result table'
             : kind === 'thought'
-              ? 'Free thought'
+              ? node.author === 'agent'
+                ? 'Bot-generated thought'
+                : 'Free thought'
               : kind === 'note'
-                ? 'Human note'
+                ? node.author === 'agent'
+                  ? 'Bot-printed note'
+                  : 'Human note'
                 : 'Task'
-        }${unread ? ', unread result' : ''}, open details.`}
+        }${unread ? ', unread result' : ''}, ${
+          linkArtifact ? 'open link' : 'open details'
+        }.`}
         aria-busy={node.status === 'running'}
         data-task-id={node.id}
         data-node-kind={kind}
+        data-node-author={node.author ?? 'human'}
+        data-artifact-kind={linkArtifact ? 'link' : undefined}
         data-unread-result={unread ? 'true' : undefined}
         onPointerMove={handleHoverMove}
         onPointerLeave={handleLeave}
@@ -185,6 +199,25 @@ export function TaskCard({
           </span>
         )}
       </button>
+      {linkArtifact && onInspect && (
+        <button
+          type="button"
+          className="task-inspect"
+          aria-label={`Open details for link node ${headline}`}
+          title="Node details"
+          onPointerMove={handleHoverMove}
+          onPointerLeave={handleLeave}
+          onClick={(event) => {
+            event.stopPropagation()
+            const plate = event.currentTarget
+              .closest('.task-anchor')
+              ?.querySelector<HTMLElement>('.task-card__plate')
+            onInspect(node, plate?.getBoundingClientRect() ?? event.currentTarget.getBoundingClientRect())
+          }}
+        >
+          ⋯
+        </button>
+      )}
       {fold && (
         <button
           type="button"

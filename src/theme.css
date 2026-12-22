@@ -232,6 +232,10 @@
   --thought-rgb: 118 150 204;
   --thought-ink: #9fbde8;
   --thought-ink-2: #acc7ee;
+  --printed-note-bg: rgba(27, 23, 38, 0.96);
+  --printed-note-rgb: 174 148 237;
+  --printed-note-ink: #d5c6ff;
+  --printed-note-ink-2: #bda8f0;
   --artifact-ink: #a8bce8;
   --artifact-rgb: 128 152 214;
   --note-green-ink: #7dcba5;

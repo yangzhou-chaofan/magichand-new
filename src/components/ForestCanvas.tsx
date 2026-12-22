@@ -144,6 +144,7 @@ interface ForestCanvasProps {
   selectedSessionId: string | null
   onSelectSession: (sessionId: string | null) => void
   onOpenTask: (node: TaskNode, rect: DOMRect) => void
+  onInspectTask?: (node: TaskNode, rect: DOMRect) => void
   onCreateChild: (parent: TaskNode, content: string, mode: NodeCreateMode) => Promise<boolean>
   foldedIds: Set<string>
   onToggleFold: (nodeId: string) => void
@@ -315,6 +316,7 @@ export function ForestCanvas({
   selectedSessionId,
   onSelectSession,
   onOpenTask,
+  onInspectTask,
   onCreateChild,
   foldedIds,
   onToggleFold,
@@ -1269,6 +1271,7 @@ export function ForestCanvas({
                     layout={perspectiveLayout}
                     scale={scale}
                     onOpen={onOpenTask}
+                    onInspect={onInspectTask}
                     onCreateChild={onCreateChild}
                   />
                 )
@@ -1299,6 +1302,7 @@ export function ForestCanvas({
                       filterTimeZone={effectiveFilterTimeZone}
                       filterNow={effectiveFilterNow}
                       onOpen={onOpenTask}
+                      onInspect={onInspectTask}
                       onCreateChild={onCreateChild}
                       foldedIds={filterActive ? EMPTY_FOLDED_IDS : foldedIds}
                       foldsEnabled={!filterActive}

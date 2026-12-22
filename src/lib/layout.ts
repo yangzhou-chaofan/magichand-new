@@ -1,3 +1,5 @@
+import type { TaskNodeAuthor, TaskNodeKind } from '../../shared/types'
+import { isPrintedNote } from '../../shared/node-kind'
 import { clampBloomDensity } from './bloom-density'
 import {
   DEFAULT_CARD_SIZE_RANGE,
@@ -529,6 +531,8 @@ export function slotFor(
 export interface BloomNodeRef {
   id: string
   parentId: string | null
+  kind?: TaskNodeKind
+  author?: TaskNodeAuthor
 }
 
 export interface BloomPlacement extends BloomSlot {
@@ -581,11 +585,25 @@ export function layoutBloomNodes(
 ): BloomLayout {
   const normalizedDensity = clampBloomDensity(density)
   const normalizedSize = normalizeCardSizeRange(cardSize)
-  const placements: BloomPlacement[] = nodes.map((node, index) => ({
-    id: node.id,
-    parentId: node.parentId,
-    ...slotFor(index, normalizedDensity, normalizedSize),
-  }))
+  const placements: BloomPlacement[] = nodes.map((node, index) => {
+    const slot = slotFor(index, normalizedDensity, normalizedSize)
+    if (!isPrintedNote(node)) {
+      return {
+        id: node.id,
+        parentId: node.parentId,
+        ...slot,
+      }
+    }
+    // Printed bullet notes can be numerous, so they take compact plates in
+    // the same bloom slot while keeping the slot centre and link anchors.
+    return {
+      id: node.id,
+      parentId: node.parentId,
+      ...slot,
+      w: Math.max(118, Math.round(slot.w * 0.64)),
+      h: Math.max(54, Math.round(slot.h * 0.58)),
+    }
+  })
   const byId = new Map(placements.map((placement) => [placement.id, placement]))
 
   let minX = Infinity

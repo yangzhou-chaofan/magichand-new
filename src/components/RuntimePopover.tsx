@@ -15,12 +15,14 @@ import { CloseIcon } from './Icons'
 import { RuntimeRestartSection } from './RuntimeRestartSection'
 import { TextSizeControl } from './TextSizeControl'
 import { ThemeToggle } from './ThemeToggle'
+import '../analytics.css'
 
 interface RuntimePopoverProps {
   state: ForestState
   connection: 'connecting' | 'connected' | 'reconnecting'
   selectedSessionId: string | null
   onClose: () => void
+  onOpenAnalytics: () => void
   textScale: number
   canDecreaseTextSize: boolean
   canIncreaseTextSize: boolean
@@ -53,6 +55,7 @@ export function RuntimePopover({
   connection,
   selectedSessionId,
   onClose,
+  onOpenAnalytics,
   textScale,
   canDecreaseTextSize,
   canIncreaseTextSize,
@@ -164,6 +167,22 @@ export function RuntimePopover({
         {selectedSession && (
           <CohubLineageSection session={selectedSession} nodes={state.nodes} />
         )}
+
+        <div className="runtime-analytics">
+          <div>
+            <div className="eyebrow">USAGE</div>
+            <p className="runtime-analytics__hint">
+              Prompt activity by hour, day, and tree.
+            </p>
+          </div>
+          <button
+            type="button"
+            className="runtime-analytics__button"
+            onClick={onOpenAnalytics}
+          >
+            Analytics <span aria-hidden="true">→</span>
+          </button>
+        </div>
 
         <div className="runtime-timezone">
           <div>

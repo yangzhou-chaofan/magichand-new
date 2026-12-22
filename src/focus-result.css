@@ -1,0 +1,184 @@
+/* Node Detail: readable result pane and result-scoped actions. */
+
+.focus-info {
+  padding-bottom: 44px;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.focus-section--result .focus-label {
+  align-items: center;
+}
+
+.focus-result__tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.focus-result__copy,
+.focus-activity__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border: 1px solid rgb(var(--ink-rgb) / 0.14);
+  border-radius: 999px;
+  background: rgb(var(--surface-rgb) / 0.7);
+  color: rgb(var(--ink-rgb) / 0.62);
+  font-size: calc(9.5px * var(--ui-font-scale, 1));
+  line-height: 1.1;
+  font-weight: 550;
+  letter-spacing: 0.04em;
+  text-transform: none;
+  cursor: pointer;
+  transition:
+    color 0.16s ease,
+    border-color 0.16s ease,
+    background 0.16s ease;
+}
+
+.focus-result__copy:hover,
+.focus-result__copy:focus-visible,
+.focus-activity__toggle:hover,
+.focus-activity__toggle:focus-visible {
+  border-color: rgb(var(--ink-rgb) / 0.34);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.focus-result {
+  color: rgb(var(--ink-rgb) / 0.86);
+  font-size: calc(14px * var(--ui-font-scale, 1));
+  line-height: 1.68;
+  letter-spacing: 0.002em;
+}
+
+.focus-result.markdown > :first-child {
+  margin-top: 0;
+}
+
+.focus-result.markdown p {
+  margin: 0 0 12px;
+}
+
+.focus-result.markdown ul,
+.focus-result.markdown ol {
+  margin: 0 0 13px;
+  padding-left: 1.55em;
+}
+
+.focus-result.markdown li {
+  margin: 4px 0;
+}
+
+.focus-result.markdown li > p {
+  margin: 0 0 5px;
+}
+
+.focus-result.markdown h1,
+.focus-result.markdown h2,
+.focus-result.markdown h3,
+.focus-result.markdown h4,
+.focus-result.markdown h5,
+.focus-result.markdown h6 {
+  margin: 20px 0 9px;
+  color: rgb(var(--ink-rgb) / 0.92);
+  letter-spacing: -0.012em;
+}
+
+.focus-result.markdown h1 {
+  font-size: 1.32em;
+}
+
+.focus-result.markdown h2 {
+  font-size: 1.2em;
+}
+
+.focus-result.markdown h3 {
+  font-size: 1.08em;
+}
+
+.focus-result.markdown strong {
+  color: rgb(var(--ink-rgb) / 0.94);
+}
+
+.focus-result.markdown blockquote {
+  margin: 10px 0 14px;
+  padding: 7px 12px;
+  border-left: 3px solid rgb(var(--ink-rgb) / 0.18);
+  border-radius: 0 8px 8px 0;
+  background: rgb(var(--ink-rgb) / 0.03);
+  color: rgb(var(--ink-rgb) / 0.7);
+}
+
+.focus-result.markdown pre {
+  margin: 10px 0 14px;
+  padding: 12px 14px;
+  border-radius: 9px;
+  background: rgb(var(--ink-rgb) / 0.045);
+  font-size: calc(12px * var(--ui-font-scale, 1));
+  line-height: 1.55;
+}
+
+.focus-result.markdown code {
+  font-family: var(--mono);
+  font-size: 0.94em;
+}
+
+.focus-result.markdown :not(pre) > code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgb(var(--ink-rgb) / 0.06);
+}
+
+.focus-result.markdown table {
+  margin: 10px 0 16px;
+  border: 1px solid rgb(var(--ink-rgb) / 0.12);
+  border-radius: 8px;
+}
+
+.focus-result.markdown th,
+.focus-result.markdown td {
+  padding: 6px 9px;
+  border-color: rgb(var(--ink-rgb) / 0.1);
+  font-size: calc(12.5px * var(--ui-font-scale, 1));
+  line-height: 1.45;
+}
+
+.focus-result.markdown th {
+  background: rgb(var(--ink-rgb) / 0.045);
+}
+
+.focus-result.markdown hr {
+  margin: 16px 0;
+}
+
+.focus-result.markdown a {
+  text-decoration-color: rgb(var(--ink-rgb) / 0.35);
+  text-underline-offset: 3px;
+}
+
+@media (max-width: 900px) {
+  .focus-info {
+    padding-bottom: 32px;
+  }
+  .focus-result {
+    font-size: calc(13.5px * var(--ui-font-scale, 1));
+  }
+}
+
+.focus-result-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid rgb(var(--ink-rgb) / 0.1);
+  border-radius: 10px;
+  background: rgb(var(--ink-rgb) / 0.025);
+}
+
+.focus-result-empty .focus-empty,
+.focus-result-empty .focus-thought__hint {
+  margin: 0;
+}

@@ -5,8 +5,11 @@ import { afterEach, describe, expect, it } from 'vitest'
 import {
   FILE_PREVIEW_LIMIT,
   defaultFileRoots,
+  detectCsvDelimiter,
   fileKindFor,
+  parseDelimited,
   rawContentType,
+  readCsvTablePage,
   readFilePreview,
   resolveWorkspaceFile,
 } from '../server/files'
@@ -160,6 +163,77 @@ describe('readFilePreview', () => {
     fs.writeFileSync(binary, Buffer.from([0, 1, 2, 3]))
     expect((await readFilePreview(text)).kind).toBe('text')
     expect((await readFilePreview(binary)).kind).toBe('binary')
+  })
+})
+
+describe('CSV table browsing', () => {
+  it('classifies csv, tsv and tab files as table previews', () => {
+    expect(fileKindFor('/tmp/data.csv')).toBe('csv')
+    expect(fileKindFor('/tmp/data.tsv')).toBe('csv')
+    expect(fileKindFor('/tmp/data.tab')).toBe('csv')
+    expect(rawContentType('/tmp/data.csv', 'csv')).toBe('text/csv; charset=utf-8')
+    expect(rawContentType('/tmp/data.tsv', 'csv')).toBe('text/tab-separated-values; charset=utf-8')
+  })
+
+  it('detects delimiters and parses quoted, escaped and multiline cells', () => {
+    expect(detectCsvDelimiter('name,score\nalice,1\nbob,2')).toBe(',')
+    expect(detectCsvDelimiter('name\tscore\nalice\t1\nbob\t2')).toBe('\t')
+    expect(detectCsvDelimiter('name;score\nalice;1\nbob;2')).toBe(';')
+    const parsed = parseDelimited(
+      '\ufeffname,note,score\r\n"Alice, A.","said ""hello""\nnext line",10\r\nBob,plain,2',
+    )
+    expect(parsed.delimiter).toBe(',')
+    expect(parsed.rows).toEqual([
+      ['name', 'note', 'score'],
+      ['Alice, A.', 'said "hello"\nnext line', '10'],
+      ['Bob', 'plain', '2'],
+    ])
+  })
+
+  it('reads CSV preview metadata and pages/filters/sorts rows', async () => {
+    const root = tempDir()
+    const file = path.join(root, 'data.csv')
+    fs.writeFileSync(
+      file,
+      ['name,score,lang', 'Alice,10,en', 'Bob,2,zh', 'Carol,33,ja', 'alina,7,en'].join('\n'),
+    )
+    const preview = await readFilePreview(file)
+    expect(preview.kind).toBe('csv')
+    expect(preview.table).toEqual({
+      columns: ['name', 'score', 'lang'],
+      rowCount: 4,
+      delimiter: ',',
+    })
+
+    const firstPage = await readCsvTablePage(file, { offset: 0, limit: 2 })
+    expect(firstPage.total).toBe(4)
+    expect(firstPage.rows).toEqual([
+      ['Alice', '10', 'en'],
+      ['Bob', '2', 'zh'],
+    ])
+
+    const filtered = await readCsvTablePage(file, { search: 'ali', limit: 10 })
+    expect(filtered.total).toBe(2)
+    expect(filtered.rows.map((row) => row[0])).toEqual(['Alice', 'alina'])
+
+    const sorted = await readCsvTablePage(file, {
+      sortColumn: 1,
+      sortDir: 'asc',
+      limit: 10,
+    })
+    expect(sorted.rows.map((row) => row[1])).toEqual(['2', '7', '10', '33'])
+
+    const secondPage = await readCsvTablePage(file, { offset: 2, limit: 2 })
+    expect(secondPage.rows.map((row) => row[0])).toEqual(['Carol', 'alina'])
+  })
+
+  it('renders TSV files with their detected delimiter', async () => {
+    const root = tempDir()
+    const file = path.join(root, 'data.tsv')
+    fs.writeFileSync(file, 'name\tscore\nAlice\t10\nBob\t2')
+    const preview = await readFilePreview(file)
+    expect(preview.kind).toBe('csv')
+    expect(preview.table).toMatchObject({ columns: ['name', 'score'], rowCount: 2, delimiter: '\t' })
   })
 })
 

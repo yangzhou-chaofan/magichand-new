@@ -144,6 +144,101 @@ describe('ForestStore task growth', () => {
     expect(followUp.node.parentId).toBe(first.node.id)
   })
 
+  it('attaches link result nodes with their target and title', () => {
+    const forest = store()
+    const first = forest.createTask({ prompt: 'Export the dashboard', mode: 'new' })
+    forest.updateNode(first.node.id, { status: 'done', result: 'Exported.' })
+    const [link] = forest.addArtifacts(first.node.id, [
+      {
+        kind: 'link',
+        title: 'Dashboard preview',
+        url: '/workspace/exports/dashboard.html',
+      },
+    ])
+    expect(link).toMatchObject({
+      kind: 'artifact',
+      title: 'Dashboard preview',
+      outcome: '/workspace/exports/dashboard.html',
+      artifact: {
+        kind: 'link',
+        title: 'Dashboard preview',
+        url: '/workspace/exports/dashboard.html',
+      },
+    })
+    expect(link.id.startsWith('result_')).toBe(true)
+  })
+
+  it('migrates interaction-json links in saved results into link nodes on boot', () => {
+    const file = path.join(directory, 'state.json')
+    const now = '2026-01-01T00:00:00.000Z'
+    const task: import('../shared/types').TaskNode = {
+      id: 'task_link',
+      sessionId: 'sess_link',
+      parentId: null,
+      title: 'Exported the dashboard',
+      prompt: 'Export the dashboard',
+      status: 'done',
+      result: [
+        'Done exporting.',
+        '',
+        '<interaction-json>',
+        JSON.stringify({
+          fallback: '[dashboard.html](/workspace/exports/dashboard.html)',
+          component: {
+            kind: 'link',
+            target: { type: 'world-file', path: 'exports/dashboard.html' },
+            presentation: { name: 'Dashboard preview', subtitle: 'Open in browser' },
+          },
+        }),
+        '</interaction-json>',
+      ].join('\n'),
+      error: null,
+      createdAt: now,
+      updatedAt: now,
+      startedAt: now,
+      completedAt: now,
+      dshMessageId: null,
+      finishReason: 'completed',
+      durationMs: 0,
+      todos: [],
+      activity: [],
+      kind: 'task',
+      author: 'human',
+    }
+    fs.writeFileSync(
+      file,
+      JSON.stringify({
+        revision: 1,
+        sessions: [
+          {
+            id: 'sess_link',
+            dshSessionId: 'session-link',
+            title: 'Links',
+            createdAt: now,
+            updatedAt: now,
+          },
+        ],
+        nodes: [task],
+      }),
+    )
+    const forest = new ForestStore(file, runtime)
+    stores.push(forest)
+    const migrated = forest.state.nodes.find((node) => node.parentId === 'task_link')
+    expect(migrated).toMatchObject({
+      kind: 'artifact',
+      title: 'Dashboard preview',
+      outcome: '/workspace/exports/dashboard.html',
+      artifact: {
+        kind: 'link',
+        title: 'Dashboard preview',
+        url: '/workspace/exports/dashboard.html',
+        description: 'Open in browser',
+      },
+    })
+    expect(forest.nodeById('task_link')?.result).toBe('Done exporting.')
+    expect(forest.state.nodes.filter((node) => node.parentId === 'task_link')).toHaveLength(1)
+  })
+
   it('adds free thoughts as child branches from any explicit node', () => {
     const forest = store()
     const first = forest.createTask({ prompt: 'Root task', mode: 'new' })

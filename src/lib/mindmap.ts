@@ -46,14 +46,17 @@ export function mindmapKindLabel(node: TaskNode): string {
   const kind = nodeKind(node)
   if (kind === 'thought') return 'Thought'
   if (kind === 'note') return 'Note'
-  if (kind === 'artifact') return 'Result'
+  if (kind === 'artifact') return node.artifact?.kind === 'link' ? 'Link' : 'Result'
   return 'Task'
 }
 
 export function mindmapNodeTitle(node: TaskNode): string {
   const kind = nodeKind(node)
   if (kind === 'artifact') {
-    return stripMarkdown(node.artifact?.title || node.title) || 'Result table'
+    return (
+      stripMarkdown(node.artifact?.title || node.title) ||
+      (node.artifact?.kind === 'link' ? 'Result link' : 'Result table')
+    )
   }
   if (kind === 'thought' || kind === 'note') {
     return stripMarkdown(node.prompt || node.title) || 'Untitled'
@@ -181,9 +184,12 @@ function markdownForNode(node: TaskNode): string {
   const kind = nodeKind(node)
   const label = mindmapKindLabel(node)
   if (kind === 'artifact') {
-    const rows = node.artifact?.rows.length ?? 0
-    const columns = node.artifact?.columns.length ?? 0
-    return `[Result] ${mindmapNodeTitle(node)} (${rows} × ${columns})`
+    if (node.artifact?.kind === 'link') {
+      return `[${label}] ${mindmapNodeTitle(node)} — ${node.artifact.url}`
+    }
+    const rows = node.artifact?.kind === 'table' ? node.artifact.rows.length : 0
+    const columns = node.artifact?.kind === 'table' ? node.artifact.columns.length : 0
+    return `[${label}] ${mindmapNodeTitle(node)} (${rows} × ${columns})`
   }
   if (kind === 'thought' || kind === 'note') {
     return `[${label}] ${stripMarkdown(node.prompt || node.title)}`

@@ -1,6 +1,7 @@
 import type { TaskNode, TaskStatus } from '../../shared/types'
 import { deriveTaskTitle, stripMarkdown } from '../../shared/title'
 import { activityLabel, describeActivity } from './activity'
+import { isTableArtifact, linkTargetLabel } from './artifacts'
 
 export const STATUS_LABEL: Record<TaskStatus, string> = {
   queued: 'Queued',
@@ -126,9 +127,16 @@ export function taskPreview(node: TaskNode): TaskPreview {
 function computeTaskPreview(node: TaskNode): TaskPreview {
   const kind = node.kind ?? 'task'
   if (kind === 'artifact') {
+    if (node.artifact?.kind === 'link') {
+      return {
+        label: 'LINK',
+        text: linkTargetLabel(node.artifact.url) || node.title,
+        tone: 'result',
+      }
+    }
     return {
       label: 'TABLE',
-      text: node.artifact
+      text: isTableArtifact(node.artifact)
         ? `${node.artifact.rows.length} rows × ${node.artifact.columns.length} columns`
         : node.title,
       tone: 'result',
@@ -210,7 +218,12 @@ export function cardTitle(node: TaskNode): string {
 
 function computeCardTitle(node: TaskNode): string {
   const kind = node.kind ?? 'task'
-  if (kind === 'artifact') return stripMarkdown(node.artifact?.title || node.title)
+  if (kind === 'artifact') {
+    return (
+      stripMarkdown(node.artifact?.title || node.title) ||
+      (node.artifact?.kind === 'link' ? 'Result link' : 'Result table')
+    )
+  }
   const promptTitle = node.prompt.trim() ? deriveTaskTitle(node.prompt) : ''
   if (kind === 'thought') return promptTitle || stripMarkdown(node.title)
   if (node.status === 'done') {
