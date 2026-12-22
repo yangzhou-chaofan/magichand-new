@@ -50,7 +50,19 @@ function isEditableTarget(target: EventTarget | null): boolean {
 function isModalOpen(): boolean {
   return Boolean(
     document.querySelector(
-      '.app-shell.is-modal-open, .app-shell.is-activity-open, [role="dialog"][aria-modal="true"]',
+      '.app-shell.is-modal-open, .app-shell.is-activity-open, .app-shell.is-runtime-open, ' +
+        '[role="dialog"][aria-modal="true"], .filter-menu__menu, .tree-switcher__menu, ' +
+        '.task-add-pop',
+    ),
+  )
+}
+
+/** Arrow keys belong to controls that implement their own arrow navigation. */
+function ownsArrowKeys(target: Element): boolean {
+  return Boolean(
+    target.closest(
+      '[role="menu"], [role="listbox"], [role="combobox"], [role="tablist"], ' +
+        '[role="radiogroup"], [role="slider"]',
     ),
   )
 }
@@ -215,19 +227,21 @@ export function useCardKeyboardNavigation(options: CardKeyboardNavigationOptions
 
       const active = document.activeElement
       const activeCard =
-        active instanceof HTMLElement &&
-        root.contains(active) &&
-        active.matches('[data-task-id]')
-          ? active
+        active instanceof HTMLElement && root.contains(active)
+          ? (active.matches('[data-task-id]')
+              ? active
+              : (active
+                  .closest('.task-anchor')
+                  ?.querySelector<HTMLElement>('[data-task-id]') ?? null))
           : null
 
       if (!activeCard) {
         if (isEditableTarget(active)) return
-        const canStart =
-          active === document.body ||
-          active === document.documentElement ||
-          active === root
-        if (!canStart) return
+        if (active instanceof Element && ownsArrowKeys(active)) return
+        // Any non-editable focus (for example a top bar button, filter trigger
+        // or the card controls left focused after a dialog closes) can start
+        // keyboard card navigation; only text fields and open menus keep the
+        // arrow keys for themselves.
         const direction = cardNavigationDirection(event.key)
         if (!direction) return
         const items = collectItems(root, current)
