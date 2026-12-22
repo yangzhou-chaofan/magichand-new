@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { SessionRecord, TaskNode } from '../shared/types'
 import {
+  SEARCH_TIMEBOX_NOTE,
   buildNodePrompt,
   buildSessionTreeContext,
   needsTreeContext,
@@ -77,7 +78,9 @@ describe('session tree context', () => {
     expect(needsTreeContext(note, nodes)).toBe(true)
     const linear = [root, mainTask]
     expect(needsTreeContext(mainTask, linear)).toBe(false)
-        expect(buildNodePrompt(mainTask, session, linear)).toBe('Main follow-up')
+        const linearPrompt = buildNodePrompt(mainTask, session, linear)
+    expect(linearPrompt).toContain('Main follow-up')
+    expect(linearPrompt).toContain(SEARCH_TIMEBOX_NOTE)
   })
 
   it('adds parallel guidance, active tasks, and inherited results for forked runs', () => {
@@ -114,6 +117,7 @@ describe('session tree context', () => {
     expect(prompt).toContain('Full design notes for the parser refactor')
     expect(prompt).toContain('--- USER TASK ---')
     expect(prompt).toContain('Add a new endpoint')
+    expect(prompt).toContain(SEARCH_TIMEBOX_NOTE)
   })
 
   it('stops re-injecting full tree context into an already seeded fork session', () => {
@@ -129,7 +133,8 @@ describe('session tree context', () => {
       sessionSeeded: true,
       activeNodes: [],
     })
-    expect(seeded).toBe('Follow up inside the fork')
+    expect(seeded).toContain('Follow up inside the fork')
+    expect(seeded).toContain(SEARCH_TIMEBOX_NOTE)
     const seededWithBoard = buildNodePrompt(followUp, session, tree, {
       forked: true,
       sessionSeeded: true,

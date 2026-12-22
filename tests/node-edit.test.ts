@@ -242,7 +242,9 @@ describe('re-evaluation prompt context', () => {
     expect(prompt).toContain('The user revised this node\'s input after an earlier evaluation.')
     expect(prompt).toContain('--- USER TASK ---\nNew ask')
     expect(prompt).toContain('Tree: "Linear tree"')
-    expect(buildNodePrompt(root, session, [root])).toBe('Old ask')
+    const plain = buildNodePrompt(root, session, [root])
+    expect(plain).toContain('Old ask')
+    expect(plain).toContain('Timeboxing:')
   })
 
   it('keeps the tree outline and revised note in the prompt for edited notes', () => {

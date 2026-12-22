@@ -4,6 +4,10 @@ import { clip, stripMarkdown } from '../shared/title'
 
 const MAX_OUTLINE_NODES = 80
 
+/** Appended to every task prompt so an agent does not block on an unbounded search. */
+export const SEARCH_TIMEBOX_NOTE =
+  '[Timeboxing: scope searches to the relevant paths and exclude build/cache dirs; wrap long commands, network calls and queries in explicit timeouts. If a search or lookup yields nothing useful after about 60 seconds, stop it, do not repeat the same broad scan; try one narrower alternative (known file/env/config or bounded query), or ask the user instead of waiting. Never recursively grep the workspace for credentials — check explicit env vars or ask which file/variable is missing.]'
+
 function kindOf(node: TaskNode): TaskNode['kind'] {
   return node.kind ?? 'task'
 }
@@ -395,13 +399,16 @@ export function buildNodePrompt(
         `[Need another node's full result or context? Read it on demand, only if needed: ${options.contextCommand}]`,
       )
     }
+    notes.push(SEARCH_TIMEBOX_NOTE)
     const parts = [node.prompt]
     if (notes.length > 0) parts.push(notes.join('\n'))
     if (referencesBlock) parts.push(referencesBlock)
     return parts.join('\n\n')
   }
   if (!resuming && !forked && !poolReused && !revised && !needsTreeContext(node, sessionNodes)) {
-    return referencesBlock ? `${node.prompt}\n\n${referencesBlock}` : node.prompt
+    const parts = [node.prompt, SEARCH_TIMEBOX_NOTE]
+    if (referencesBlock) parts.push(referencesBlock)
+    return parts.join('\n\n')
   }
   const context = buildSessionTreeContext(sessionNodes, node.id, session.title)
   const blocks: string[] = []
@@ -425,6 +432,7 @@ export function buildNodePrompt(
     )
   }
   if (referencesBlock) blocks.push(referencesBlock)
+  blocks.push(SEARCH_TIMEBOX_NOTE)
   blocks.push(
     'Runtime note: do not run pm2 restart/reload or stop the Magic Hand server from inside a task — it terminates your own DSH session and any parallel tasks. If backend code needs a restart to take effect, finish the task and report that a restart is pending.',
   )
